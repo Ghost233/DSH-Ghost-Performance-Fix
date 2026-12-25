@@ -1,6 +1,6 @@
 {
   "name": "dsh-ghost-performance-fix",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Personal opt-in performance fixes for DeepSeek Harness",
   "private": true,
   "license": "MIT",
@@ -16,7 +16,8 @@
     "./inventory": "./inventory.js",
     "./timeline": "./timeline.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./client": "./client.js"
   },
   "files": [
     "*.js",
@@ -27,6 +28,15 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ],
+      "platform": "web"
     }
   },
   "scripts": {

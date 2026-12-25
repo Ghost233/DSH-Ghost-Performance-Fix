@@ -1,4 +1,5 @@
 import { Schema } from "./runtime.js";
+import { registerStatus } from "./status.js";
 import { cardMatcher, memoText, providerInputs } from "./compact.js";
 
 export const name = "ghost-performance-fix";
@@ -48,4 +49,5 @@ export function apply(ctx, config) {
   const enabled = key => config[key]?.get() === true;
   ctx.provide("ghostPerformanceFix", { enabled, cardMatcher, memoText, providerInputs });
   setupConfigReads(ctx, enabled);
+  ctx.inject(["webServer"], host => registerStatus(host, enabled));
 }
