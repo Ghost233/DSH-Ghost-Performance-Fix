@@ -2,7 +2,8 @@ import { hostVersion as version } from "./runtime.js";
 
 export function readStatus(ctx, enabled, observed = new Map()) {
   const entries = [...(ctx.get("loader")?.entries() ?? [])];
-  const active = id => entries.find(e => e.options.id === id && e.fiber?.uid && !e.options.disabled);
+  // Loader resolves conditional expressions and inherited disablement on the entry.
+  const active = id => entries.find(e => e.options.id === id && e.fiber?.uid && !e.disabled);
   const compact = active("compaction-spine");
   const running = compact?.options.name === "dsh-live-compact";
   function lastRead(key) {

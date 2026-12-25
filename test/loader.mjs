@@ -5,6 +5,7 @@ import { join, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { Context, resolveHost } from "../runtime.js";
+import { readStatus } from "../status.js";
 const { default: Loader } = await import(resolveHost("cordis-plugin-loader"));
 const { loadOverlayPatches, composeEntries } = await import(resolveHost("dsh-app-boot"));
 
@@ -60,9 +61,11 @@ test("official SettingsForms sees all seven switches and reuses only synchronous
   }});
   await loader.root.update([
     {id:"ghost-performance-fix",name:pathToFileURL(join(dir,"index.js")).href,config:{configuration:true}},
-    {id:"settings",name:"@deepseek-ai/dsh-settings"},
+    {id:"settings",name:"@deepseek-ai/dsh-settings",disabled:{__jsExpr:"!ctx.get('profileContext')"}},
   ]);
   await loader.await();
+  assert.equal(loader.resolve("settings").disabled, false);
+  assert.equal(readStatus(ctx, ctx.get("ghostPerformanceFix").enabled).flags.configuration, true);
   const read=()=>ctx.get("settings").describe({redactSecrets:true})[0];
   const before=reads;
   const form=read();

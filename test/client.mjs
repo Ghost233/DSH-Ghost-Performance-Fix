@@ -122,6 +122,7 @@ test("compact status follows independent consumer reads and resets on replacemen
   assert.equal(status().flags.compactCards, null);
   ctx.emit("internal/plugin", { entry });
   assert.equal(status().flags.compactRoutes, null);
-  entry.options.disabled = true;
+  // The loader may disable a child through its parent even without a local override.
+  entry.disabled = true;
   assert.equal(status().compactRunning, false);
 });
