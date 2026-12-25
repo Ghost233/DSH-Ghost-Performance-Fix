@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { registerStatus } from "../status.js";
 import { Config, apply } from "../index.js";
-import { Context } from "../runtime.js";
+import { Context, resolveHost } from "../runtime.js";
 
 test("late web server registration is removed on unload", async () => {
   const ctx = new Context();
@@ -66,7 +66,7 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
       }
       revision++; return true;
     } };
-  const view = () => mount(scope, { version: pkg.engines.dsh, flags: base, adapted: false });
+  const view = () => mount(scope, { version: pkg.engines.dsh, flags: base, compactRunning: false });
   const save = async page => { page().onSave(); await new Promise(resolve => setImmediate(resolve)); };
   for (const [i, key] of keys.entries()) {
     const page = view(); assert.equal(page().switches.length, 7);
@@ -75,7 +75,7 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
     page().switches[i].onChange(true); await save(page); assert.deepEqual(user, { [key]: true });
     const reopened = view(); assert.equal(reopened().switches[i].checked, true);
     if (["terminal", "gateway"].includes(key)) assert.match(reopened().text, /等待重启/);
-    assert.match(reopened().text, /未接入/);
+    assert.match(reopened().text, /Live Compact 未运行/);
     reopened().switches[i].onChange(false); revision++; await save(reopened);
     assert.equal(reopened().state.failed, true); assert.equal(user[key], true);
     reopened().click("放弃修改"); reopened().click("恢复默认"); await save(reopened); assert.deepEqual(user, {});
@@ -91,5 +91,37 @@ test("owner-only status reads effective thresholds without exposing unrelated co
   call("GET", "guest"); assert.equal(res.statusCode, 403); assert.deepEqual(res.data, {});
   call("POST", "owner"); assert.equal(res.statusCode, 405);
   call("GET", "owner"); assert.equal(res.data.flags.gateway, true); assert.equal(res.data.flags.terminal, null);
-  assert.equal(res.data.flags.compactCards, false); assert.ok(!JSON.stringify(res.data).includes("private"));
+  assert.equal(res.data.flags.compactCards, null); assert.ok(!JSON.stringify(res.data).includes("private"));
+});
+
+test("compact status follows independent consumer reads and resets on replacement", async t => {
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  const entry = { options: { id: "compaction-spine", name: "dsh-live-compact" }, fiber: { uid: 1 } };
+  ctx.provide("loader", { entries: () => [entry] });
+  let route;
+  ctx.provide("webServer", { register(r) { route = r; return () => {}; } });
+  const config = Config({ compactCards: true });
+  apply(ctx, config);
+  await new Promise(resolve => setImmediate(resolve));
+  const fix = ctx.get("ghostPerformanceFix");
+  function status() {
+    const res = { setHeader() {}, end(s) { this.value = JSON.parse(s); } };
+    route.handler({ method: "GET" }, res, { principal: { kind: "owner" } });
+    return res.value;
+  }
+  assert.equal(status().flags.compactCards, null);
+  assert.equal(status().flags.compactCards, null);
+  assert.equal(fix.enabled("compactRoutes"), false);
+  assert.equal(status().flags.compactRoutes, false);
+  assert.equal(status().flags.compactCards, null);
+  assert.equal(fix.enabled("compactCards"), true);
+  assert.equal(status().flags.compactCards, true);
+  const { updateVolatile } = await import(resolveHost("cosmokit"));
+  updateVolatile(config.compactCards, Config({}).compactCards);
+  assert.equal(status().flags.compactCards, null);
+  ctx.emit("internal/plugin", { entry });
+  assert.equal(status().flags.compactRoutes, null);
+  entry.options.disabled = true;
+  assert.equal(status().compactRunning, false);
 });

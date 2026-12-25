@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Ghost 性能优化",
-    "description": "个人项目。按需开启各项优化，终端和网关参数重启后生效。Live Compact 两项需适配版。"
+    "description": "个人项目。按需开启各项优化，终端和网关参数重启后生效。Live Compact 两项按实际读取情况显示状态。"
   }
 }

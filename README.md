@@ -17,8 +17,8 @@
 | 时间线语言 `timeline` | 1.0.0 | 0.4.0-alpha.1 | dsh-timeline 0.4.0-alpha.1 | 仅在隔离的 Timeline 作用域复用语言偏好，最长 1 秒 | 下次查询委托原生设置服务 |
 | 终端探测 `terminal` | 1.0.0 | 0.4.0-alpha.1 | dsh-terminal-panel 0.4.0-alpha.1，macOS 验证 | 重复探测间隔 1000 → 2000 ms | 恢复 1000 ms，开关均需重启 Host |
 | 网关背压 `gateway` | 1.0.0 | 0.4.0-alpha.1 | dsh-api-gateway 0.4.0-alpha.1 | WebSocket 流发送积压阈值从 1 MiB 降至 256 KiB，较早等待积压消退 | 恢复 1 MiB，开关均需重启 Host |
-| 历史构卡 `compactCards` | 1.0.0 | 0.4.0-alpha.1 | Live Compact SQLite 10.3.5-fix.0 | 单次选择内复用事件文本，长文本按整行索引预筛，保留原文匹配与指令保护 | 下一次选择恢复原路径 |
-| 模型路由 `compactRoutes` | 1.0.0 | 0.4.0-alpha.1 | Live Compact SQLite 10.3.5-fix.0 | 明确模式直接返回，已有地址时跳过低优先级来源，不跨请求缓存配置 | 下一次路由判断恢复原路径 |
+| 历史构卡 `compactCards` | 1.0.0 | 0.4.0-alpha.1 | Live Compact SQLite（已验证 10.3.5） | 单次选择内复用事件文本，长文本按整行索引预筛，保留原文匹配与指令保护 | 下一次选择恢复原路径 |
+| 模型路由 `compactRoutes` | 1.0.0 | 0.4.0-alpha.1 | Live Compact SQLite（已验证 10.3.5） | 明确模式直接返回，已有地址时跳过低优先级来源，不跨请求缓存配置 | 下一次路由判断恢复原路径 |
 
 ## 接入条件与限制
 
@@ -27,7 +27,7 @@
 - 清单运行状态每次从 Loader 获取。Worker 只接收包名和解析基址，不接收会话内容；空闲 30 秒退出。线程故障或超时会回退到官方同步调用，当次仍可能停顿。
 - 配置复用在下一微任务、配置重载或提交时失效。Timeline 语言偏好变化时会失效。两个开关互不依赖。
 - 终端和网关使用官方配置参数，只针对默认组合。已有更高优先级的用户层配置会覆盖这些设置。探测频率降低可能让提示符识别更慢。背压更早介入可能降低吞吐，不能消除单个大帧的序列化耗时。两项只验证参数与开关行为，尚未在生产负载下确认收益。
-- Live Compact SQLite **原版 10.3.4 没有接入服务**，只打开两个开关不会影响它。适配版在找不到 Fix 时继续使用原路径。两个项目分别维护，压缩策略、归档容量和 SQLite 数据格式不变。
+- Live Compact 两项分别记录当前实例最近一次查询的开关值。尚未读取或保存后尚未读取新值时显示待确认。重新打开页面可刷新状态。版本号仅供参考，查询记录不能证明性能收益。
 
 ## 本地验证
 
@@ -40,15 +40,9 @@ npm pack --ignore-scripts
 
 自动化测试覆盖原生 Loader、设置表单、开关、官方组合、清单一致性、故障回退与作用域隔离。当前验证使用隔离环境，并非部署后的性能承诺。发布版请通过受信任的 GitHub 发行包安装。本地包仅用于测试。
 
-## 构建可选的 Live Compact 适配版
+## Live Compact 联测
 
-需要 [个人版 SQLite 仓库](https://github.com/Ghost233/dsh-live-compact-sqlite) 中的 [10.3.4 基线提交](https://github.com/Ghost233/dsh-live-compact-sqlite/commit/84ef8816d013a2ae35a39b9a582d920c760529d1)。
-
-```sh
-bash adapters/build.sh ../dsh-live-compact-sqlite ./dist
-```
-
-构建脚本从固定提交导出到新临时目录，应用 [适配补丁](adapters/live-compact-10.3.4.patch)，打包并打印源码目录。不会修改原检出或安装任何插件。适配包与原 Live Compact 同包名，不能并装。仅在隔离测试环境用它替换原版。验证脚本 `node adapters/verify.mjs <原版源码目录> <适配版源码目录>` 需要两个目录均可解析对应的宿主依赖。
+直接使用 [SQLite 正式发行包](https://github.com/Ghost233/dsh-live-compact-sqlite/releases)。可用 `node adapters/verify.mjs <基线源码目录> <待测源码目录>` 对照卡片和路由行为。两个目录均需可解析对应的宿主依赖。
 
 ## 许可
 

@@ -9,8 +9,8 @@ export const Config = Schema.object({
   timeline: Schema.boolean().default(false).description("Timeline · 复用界面语言，最长 1 秒").volatile(),
   terminal: Schema.boolean().default(false).description("终端 · 降低前台进程探测频率（重启后生效）").volatile(),
   gateway: Schema.boolean().default(false).description("网关 · 缩小流式发送积压阈值（重启后生效）").volatile(),
-  compactCards: Schema.boolean().default(false).description("Live Compact · 复用构卡文本与整行索引（需适配版）").volatile(),
-  compactRoutes: Schema.boolean().default(false).description("Live Compact · 按需读取 Provider 配置（需适配版）").volatile(),
+  compactCards: Schema.boolean().default(false).description("Live Compact · 复用构卡文本与整行索引").volatile(),
+  compactRoutes: Schema.boolean().default(false).description("Live Compact · 按需读取 Provider 配置").volatile(),
 });
 
 // Restrict reuse to the synchronous SettingsForms.describe path. Never cache edits
@@ -47,7 +47,19 @@ export function setupConfigReads(ctx, enabled) {
 
 export function apply(ctx, config) {
   const enabled = key => config[key]?.get() === true;
-  ctx.provide("ghostPerformanceFix", { enabled, cardMatcher, memoText, providerInputs });
+  // A status request must never confirm its own reads.
+  const observed = new Map();
+  ctx.on("internal/plugin", fiber => {
+    if (fiber.entry?.options.name === "dsh-live-compact") observed.clear();
+  }, { global: true });
+  ctx.provide("ghostPerformanceFix", {
+    enabled(key) {
+      const value = enabled(key);
+      if (key === "compactCards" || key === "compactRoutes") observed.set(key, value);
+      return value;
+    },
+    cardMatcher, memoText, providerInputs,
+  });
   setupConfigReads(ctx, enabled);
-  ctx.inject(["webServer"], host => registerStatus(host, enabled));
+  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed));
 }

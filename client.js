@@ -36,12 +36,12 @@ window.__ModuleLoader__.load({
       unknown: "状态未知",
       compat: "兼容",
       unchecked: "兼容性未确认",
-      missing: "未接入，仅保存预设",
+      missing: "Live Compact 未运行",
       restart: "更改后需重启 Host",
       pending: "等待重启 Host",
       live: "无需重启",
-      needs: "需适配版",
-      current: "当前",
+      waiting: "待 Live Compact 读取此开关",
+      read: "已读取",
       no: "未生效",
     };
     const en = {
@@ -74,12 +74,12 @@ window.__ModuleLoader__.load({
       unknown: "Status unknown",
       compat: "Compatible",
       unchecked: "Compatibility unknown",
-      missing: "Unavailable · preference only",
+      missing: "Live Compact inactive",
       restart: "Requires Host restart",
       pending: "Restart pending",
       live: "No restart",
-      needs: "Requires adapter",
-      current: "Current",
+      waiting: "Waiting for Live Compact to read this option",
+      read: "Read by Live Compact",
       no: "Inactive",
     };
 
@@ -107,12 +107,13 @@ window.__ModuleLoader__.load({
         const active = status?.flags?.[key];
         const saved = state.saved[key];
         const pending = restart && typeof active === "boolean" && active !== saved;
-        const missing = compact && status?.adapted === false;
-        const compatible = status?.version === "0.4.0-alpha.1" && typeof active === "boolean";
+        const missing = compact && status?.compactRunning === false;
+        const compatible = typeof active === "boolean";
         const effect = active == null ? "unknown" : active ? "on" : saved ? "no" : "off";
-        const labels = [t(missing ? "missing" : compatible ? "compat" : "unchecked"), t(effect),
-          t(pending ? "pending" : restart ? "restart" : "live")];
-        if (compact) labels.push(t("needs") + " 10.3.5-fix.0" + (status?.adapter ? ` (${t("current")} ${status.adapter})` : ""));
+        const labels = compact && status?.compactRunning != null
+          ? [t(missing ? "missing" : compatible ? "read" : "waiting"), t(effect)]
+          : [t(compatible ? "compat" : "unchecked"), t(effect)];
+        labels.push(t(pending ? "pending" : restart ? "restart" : "live"));
         return h("div", { key, style: { ...line, padding: "12px 0", borderTop: "1px solid color-mix(in srgb,currentColor 12%,transparent)" } },
           h("div", { style: { lineHeight: 1.55 } }, h("strong", { style: { fontWeight: 550 } }, t(key)),
             h("div", { id: ns + key, style: { fontSize: 13, opacity: .8 } }, t(key + "Info"),
@@ -124,7 +125,7 @@ window.__ModuleLoader__.load({
         labels: Object.fromEntries(["save", "saving", "saveFailed", "readOnly", "unavailable"].map(k => [k, t(k)])) },
         h("div", { id: ns },
           h("div", { style: { ...line, flexWrap: "wrap", marginBottom: 12 } },
-            h("strong", null, t("title")), h("span", { style: { fontSize: 12 } }, "DSH 0.4.0-alpha.1")),
+            h("strong", null, t("title")), h("span", { style: { fontSize: 12 } }, status?.version ? `DSH ${status.version}` : "DSH")),
           ...keys.map(row),
           h("div", { style: { ...line, flexWrap: "wrap" } },
             h("span", { role: "status" }, t(state.saving ? "saving" : state.dirty ? "dirty" : "saved")),
