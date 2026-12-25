@@ -1,0 +1,51 @@
+import { Schema } from "./runtime.js";
+import { cardMatcher, memoText, providerInputs } from "./compact.js";
+
+export const name = "ghost-performance-fix";
+export const Config = Schema.object({
+  inventory: Schema.boolean().default(false).description("插件清单 · 将语言包读取移入后台线程").volatile(),
+  configuration: Schema.boolean().default(false).description("设置配置 · 同一同步调用批次复用配置合成").volatile(),
+  timeline: Schema.boolean().default(false).description("Timeline · 复用界面语言，最长 1 秒").volatile(),
+  terminal: Schema.boolean().default(false).description("终端 · 降低前台进程探测频率（重启后生效）").volatile(),
+  gateway: Schema.boolean().default(false).description("网关 · 缩小流式发送积压阈值（重启后生效）").volatile(),
+  compactCards: Schema.boolean().default(false).description("Live Compact · 复用构卡文本与整行索引（需适配版）").volatile(),
+  compactRoutes: Schema.boolean().default(false).description("Live Compact · 按需读取 Provider 配置（需适配版）").volatile(),
+});
+
+// Restrict reuse to the synchronous SettingsForms.describe path. Never cache edits
+// or share a row array with an unrelated service or a later microtask.
+export function setupConfigReads(ctx, enabled) {
+  let snapshot;
+  const invalidate = () => { snapshot = undefined; };
+  ctx.on("app-boot/config-reload", invalidate, { global: true });
+  ctx.on("loader/volatile-update", invalidate, { global: true });
+  ctx.on("internal/commit", invalidate, { global: true });
+  ctx.on("internal/get", (caller, key, error, next) => {
+    if (key !== "configEditor" || !enabled("configuration") ||
+        caller.fiber?.entry?.options?.name !== "@deepseek-ai/dsh-settings") return next();
+    const editor = next();
+    if (!editor) return editor;
+    return new Proxy(editor, {
+      get(target, field) {
+        if (field !== "configuration") {
+          const value = Reflect.get(target, field);
+          if (typeof value !== "function") return value;
+          return (...args) => { invalidate(); return value.apply(target, args); };
+        }
+        return () => {
+          if (!snapshot || snapshot.caller !== caller) {
+            snapshot = { caller, rows: target.configuration() };
+            queueMicrotask(invalidate);
+          }
+          return snapshot.rows;
+        };
+      },
+    });
+  }, { global: true });
+}
+
+export function apply(ctx, config) {
+  const enabled = key => config[key]?.get() === true;
+  ctx.provide("ghostPerformanceFix", { enabled, cardMatcher, memoText, providerInputs });
+  setupConfigReads(ctx, enabled);
+}

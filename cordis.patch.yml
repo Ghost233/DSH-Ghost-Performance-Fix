@@ -1,0 +1,25 @@
+- insert:
+    - id: ghost-performance-fix
+      name: dsh-ghost-performance-fix
+    - id: ghost-performance-inventory
+      name: dsh-ghost-performance-fix/inventory
+    - id: ghost-performance-locale
+      name: dsh-ghost-performance-fix/timeline
+      isolate:
+        settings: ghost-performance-locale
+- id: plugin-inventory
+  name: '@deepseek-ai/dsh-host-plugin-inventory'
+  disabled: true
+- id: timeline-experimental
+  name: '@deepseek-ai/dsh-timeline'
+  isolate:
+    settings: ghost-performance-locale
+- id: optional-terminal-panel
+  name: '@deepseek-ai/dsh-terminal-panel'
+  config:
+    preferredShells: !!js "process.platform === 'win32' ? ['pwsh', 'powershell'] : []"
+    probeIntervalMs: !!js "[...(ctx.get('loader')?.entries() ?? [])].some(e => e.options?.id === 'ghost-performance-fix' && e.options.name === 'dsh-ghost-performance-fix' && !e.options.disabled && e.options.config?.terminal === true) ? 2000 : 1000"
+- id: typert-gateway
+  name: '@deepseek-ai/dsh-api-gateway'
+  config:
+    streamOutboxBytes: !!js "[...(ctx.get('loader')?.entries() ?? [])].some(e => e.options?.id === 'ghost-performance-fix' && e.options.name === 'dsh-ghost-performance-fix' && !e.options.disabled && e.options.config?.gateway === true) ? 262144 : 1048576"
