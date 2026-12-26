@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Ghost Performance Fix",
-    "description": "Personal project. Enable each fix separately. Terminal and gateway changes require a restart. Live Compact status follows observed switch reads."
+    "description": "Personal project. Fixes are grouped by actual target, such as DeepSeek Harness and Live Compact SQLite, with actual and verified versions shown for reference only; versions never control switches. Terminal and gateway changes require a restart, and Live Compact status follows observed switch reads."
   }
 }

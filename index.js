@@ -1,6 +1,7 @@
 import { Schema } from "./runtime.js";
 import { registerStatus } from "./status.js";
 import { cardMatcher, memoText, providerInputs } from "./compact.js";
+import { setupToolSdk } from "./tool-sdk.js";
 
 export const name = "ghost-performance-fix";
 export const Config = Schema.object({
@@ -9,8 +10,11 @@ export const Config = Schema.object({
   timeline: Schema.boolean().default(false).description("Timeline · 复用界面语言，最长 1 秒").volatile(),
   terminal: Schema.boolean().default(false).description("终端 · 降低前台进程探测频率（重启后生效）").volatile(),
   gateway: Schema.boolean().default(false).description("网关 · 缩小流式发送积压阈值（重启后生效）").volatile(),
+  toolSdk: Schema.boolean().default(false).description("工具 SDK · 相同工具定义复用已校验的 TypeScript 声明").volatile(),
+  streamYield: Schema.boolean().default(false).description("流式输出 · 大量连续分片时分批让出事件循环").volatile(),
   compactCards: Schema.boolean().default(false).description("Live Compact · 复用构卡文本与整行索引").volatile(),
   compactRoutes: Schema.boolean().default(false).description("Live Compact · 按需读取 Provider 配置").volatile(),
+  compactStorage: Schema.boolean().default(false).description("Live Compact · 按连接复用 SQLite 预编译语句").volatile(),
 });
 
 // Restrict reuse to the synchronous SettingsForms.describe path. Never cache edits
@@ -55,11 +59,12 @@ export function apply(ctx, config) {
   ctx.provide("ghostPerformanceFix", {
     enabled(key) {
       const value = enabled(key);
-      if (key === "compactCards" || key === "compactRoutes") observed.set(key, value);
+      if (key === "compactCards" || key === "compactRoutes" || key === "compactStorage") observed.set(key, value);
       return value;
     },
     cardMatcher, memoText, providerInputs,
   });
   setupConfigReads(ctx, enabled);
+  ctx.effect(() => setupToolSdk(enabled));
   ctx.inject(["webServer"], host => registerStatus(host, enabled, observed));
 }

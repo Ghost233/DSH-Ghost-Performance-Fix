@@ -10,11 +10,14 @@ const { interpolate } = await import(resolveHost("cordis-plugin-loader"));
 const patch = loadOverlayPatches("dsh", fileURLToPath(new URL("../cordis.patch.yml", import.meta.url)));
 const ctxFor = t => { const ctx = new Context(); t.after(() => ctx.fiber.dispose()); return ctx; };
 
-test("all seven native settings are independently switchable, initially off", t => {
+test("all ten native settings are independently switchable, initially off", t => {
   const ctx = ctxFor(t), config = Config({});
   apply(ctx, config);
   const service = ctx.get("ghostPerformanceFix");
-  assert.equal(Object.keys(config).length, 7);
+  assert.equal(Object.keys(config).length, 10);
+  for (const key of ["inventory", "configuration", "timeline", "terminal", "gateway", "compactCards", "compactRoutes"]) {
+    assert.ok(Object.keys(config).includes(key));
+  }
   for (const key of Object.keys(config)) {
     assert.equal(service.enabled(key), false);
     updateVolatile(config[key], Config({ [key]: true })[key]);

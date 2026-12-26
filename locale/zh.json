@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Ghost 性能优化",
-    "description": "个人项目。按需开启各项优化，终端和网关参数重启后生效。Live Compact 两项按实际读取情况显示状态。"
+    "description": "个人项目。各项优化按 DeepSeek Harness 与 Live Compact SQLite 等实际目标分组，分别显示实际版本与验证版本；版本仅作展示，不控制开关。终端和网关重启后生效，Live Compact 各项按实际读取情况显示状态。"
   }
 }

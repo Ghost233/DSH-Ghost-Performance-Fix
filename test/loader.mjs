@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { Context, resolveHost } from "../runtime.js";
 import { readStatus } from "../status.js";
+import { Config } from "../index.js";
 const { default: Loader } = await import(resolveHost("cordis-plugin-loader"));
 const { loadOverlayPatches, composeEntries } = await import(resolveHost("dsh-app-boot"));
 
@@ -43,7 +44,7 @@ test("native Loader mounts the real package and changes flags without service re
   assert.equal(language.describe({redactSecrets:true}).length,2);
 });
 
-test("official SettingsForms sees all seven switches and reuses only synchronous reads", async t => {
+test("official SettingsForms sees all ten switches and reuses only synchronous reads", async t => {
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   const dir = dirname(import.meta.dirname);
@@ -70,7 +71,7 @@ test("official SettingsForms sees all seven switches and reuses only synchronous
   const before=reads;
   const form=read();
   assert.equal(form.ns,"ghost-performance-fix");
-  assert.equal(Object.keys(form.value).length,7);
+  assert.equal(Object.keys(form.value).length,Object.keys(Config({})).length);
   assert.equal(form.value.configuration,true);
   read(); assert.equal(reads-before,1);
   await Promise.resolve(); read(); assert.equal(reads-before,2);

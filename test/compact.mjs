@@ -22,6 +22,19 @@ test("event text reuse is limited to one selection", () => {
   assert.equal(memoText(() => "changed")(0),"changed");
 });
 
+test("cached multiline matches retain exact line and adjacency semantics", () => {
+  for (const scale of [200, 40000]) {
+    const live = ["alpha", "  padded  ", "", "tail", "x".repeat(scale), "end"].join("\n");
+    const matcher = cardMatcher(live, 20);
+    for (const value of ["alpha", "alpha\n  padded  ", "alpha\npadded", "alpha\n\ntail", "alpha\ntail",
+      "tail\nend", "end\nalpha", "x".repeat(scale) + "\nend", "alpha\n  padded  \nmissing", "", " "]) {
+      const expected = Boolean(value.trim()) && `\n${live.trim()}\n`.includes(`\n${value.replace(/\r\n/g, "\n").trim()}\n`);
+      assert.equal(matcher.echoed(value), expected, JSON.stringify(value.slice(0, 30)));
+      assert.equal(matcher.echoed(value), expected, "repeated cached lookup");
+    }
+  }
+});
+
 test("provider sources are read lazily without a cross-request cache", () => {
   let reads = 0;
   const input = providerInputs({ providerLayers: () => ++reads, listedProviders: () => [] },"example");

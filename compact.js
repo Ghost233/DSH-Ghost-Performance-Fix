@@ -8,17 +8,25 @@ export function cardMatcher(live, count) {
   const paddedLive = `\n${live.trim()}\n`;
   let liveLines;
   let firstLines;
+  const echoCache = new Map();
   const echoed = (text) => {
-    const needle = text.replace(/\r\n/g, "\n").trim();
-    if (!needle) return false;
+    if (echoCache.has(text)) return echoCache.get(text);
+    // Avoid a replacement allocation for the common already-normalized text.
+    const needle = (text.includes("\r\n") ? text.replace(/\r\n/g, "\n") : text).trim();
+    let result = false;
+    if (!needle) result = false;
     // Avoid a full substring scan per absent fragment on large cards.
-    if (count >= 16 && live.length >= 32768) {
+    else if (count >= 16 && live.length >= 32768) {
       firstLines ??= new Set(paddedLive.split("\n"));
       const end = needle.indexOf("\n");
-      if (end < 0) return firstLines.has(needle);
-      if (!firstLines.has(needle.slice(0, end))) return false;
+      if (end < 0) result = firstLines.has(needle);
+      // Every exact line must occur before the full boundary/adjacency scan.
+      else if (!needle.split("\n").every(line => firstLines.has(line))) result = false;
+      else result = paddedLive.includes(`\n${needle}\n`);
     }
-    return paddedLive.includes(`\n${needle}\n`);
+    else result = paddedLive.includes(`\n${needle}\n`);
+    echoCache.set(text, result);
+    return result;
   };
   return {
     echoed,

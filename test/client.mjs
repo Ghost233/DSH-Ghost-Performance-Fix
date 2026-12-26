@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { registerStatus } from "../status.js";
+import { registerStatus, readStatus, verifiedVersions } from "../status.js";
 import { Config, apply } from "../index.js";
-import { Context, resolveHost } from "../runtime.js";
+import { Context, resolveHost, hostVersion } from "../runtime.js";
+const { updateVolatile } = await import(resolveHost("cosmokit"));
 
 test("late web server registration is removed on unload", async () => {
   const ctx = new Context();
@@ -66,10 +67,19 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
       }
       revision++; return true;
     } };
-  const view = () => mount(scope, { version: pkg.engines.dsh, flags: base, compactRunning: false });
+  const targets = [
+    { id: "dsh", name: "DeepSeek Harness", actualVersion: pkg.engines.dsh, verifiedVersion: pkg.engines.dsh },
+    { id: "liveCompact", name: "Live Compact SQLite", actualVersion: null, verifiedVersion: verifiedVersions.liveCompact, running: false },
+  ];
+  const view = () => mount(scope, { version: pkg.engines.dsh, flags: base, compactRunning: false, targets });
   const save = async page => { page().onSave(); await new Promise(resolve => setImmediate(resolve)); };
+  const first = view();
+  assert.match(first().text, /DeepSeek Harness/);
+  assert.match(first().text, /Live Compact SQLite/);
+  assert.match(first().text, /实际版本 0\.4\.0-alpha\.1 · 验证版本 0\.4\.0-alpha\.1/);
+  assert.match(first().text, /实际版本 未运行 · 验证版本 10\.3\.8/);
   for (const [i, key] of keys.entries()) {
-    const page = view(); assert.equal(page().switches.length, 7);
+    const page = view(); assert.equal(page().switches.length, keys.length);
     page().switches[i].onChange(true); assert.equal(page().state.dirty, true);
     page().click("放弃修改"); assert.equal(page().state.dirty, false);
     page().switches[i].onChange(true); await save(page); assert.deepEqual(user, { [key]: true });
@@ -91,7 +101,9 @@ test("owner-only status reads effective thresholds without exposing unrelated co
   call("GET", "guest"); assert.equal(res.statusCode, 403); assert.deepEqual(res.data, {});
   call("POST", "owner"); assert.equal(res.statusCode, 405);
   call("GET", "owner"); assert.equal(res.data.flags.gateway, true); assert.equal(res.data.flags.terminal, null);
-  assert.equal(res.data.flags.compactCards, null); assert.ok(!JSON.stringify(res.data).includes("private"));
+  assert.equal(res.data.flags.toolSdk, null); assert.equal(res.data.flags.streamYield, null);
+  assert.equal(res.data.flags.compactCards, null); assert.equal(res.data.flags.compactStorage, null);
+  assert.ok(!JSON.stringify(res.data).includes("private"));
 });
 
 test("compact status follows independent consumer reads and resets on replacement", async t => {
@@ -101,7 +113,7 @@ test("compact status follows independent consumer reads and resets on replacemen
   ctx.provide("loader", { entries: () => [entry] });
   let route;
   ctx.provide("webServer", { register(r) { route = r; return () => {}; } });
-  const config = Config({ compactCards: true });
+  const config = Config({ compactCards: true, compactStorage: true });
   apply(ctx, config);
   await new Promise(resolve => setImmediate(resolve));
   const fix = ctx.get("ghostPerformanceFix");
@@ -115,9 +127,14 @@ test("compact status follows independent consumer reads and resets on replacemen
   assert.equal(fix.enabled("compactRoutes"), false);
   assert.equal(status().flags.compactRoutes, false);
   assert.equal(status().flags.compactCards, null);
+  assert.equal(status().flags.compactStorage, null);
+  assert.equal(fix.enabled("compactStorage"), true);
+  assert.equal(status().flags.compactStorage, true);
+  assert.equal(status().flags.compactCards, null);
+  updateVolatile(config.compactStorage, Config({}).compactStorage);
+  assert.equal(status().flags.compactStorage, null);
   assert.equal(fix.enabled("compactCards"), true);
   assert.equal(status().flags.compactCards, true);
-  const { updateVolatile } = await import(resolveHost("cosmokit"));
   updateVolatile(config.compactCards, Config({}).compactCards);
   assert.equal(status().flags.compactCards, null);
   ctx.emit("internal/plugin", { entry });
@@ -125,4 +142,37 @@ test("compact status follows independent consumer reads and resets on replacemen
   // The loader may disable a child through its parent even without a local override.
   entry.disabled = true;
   assert.equal(status().compactRunning, false);
+});
+
+test("status groups targets with actual and verified versions without gating switches", () => {
+  const calls = [];
+  const packages = { packageOf(name, source) { calls.push([name, source]); return { version: "10.99.0-test" }; } };
+  const entries = [
+    { options: { id: "tool-registry-ptc" }, fiber: { uid: 1 } },
+    { options: { id: "llm" }, fiber: { uid: 2 } },
+    { options: { id: "compaction-spine", name: "dsh-live-compact" },
+      parent: { tree: { ctx: { baseUrl: "file:///profile/package.json" } } }, fiber: { uid: 3 } },
+  ];
+  const ctx = { get: name => name === "loader" ? { entries: () => entries } : name === "pluginPackages" ? packages : undefined };
+  const enabled = key => key === "toolSdk";
+  const status = readStatus(ctx, enabled);
+  const dsh = status.targets.find(target => target.id === "dsh");
+  const compact = status.targets.find(target => target.id === "liveCompact");
+  assert.equal(status.version, hostVersion);
+  assert.equal(status.compactRunning, true);
+  assert.equal(status.compactVersion, "10.99.0-test");
+  assert.equal(dsh.actualVersion, hostVersion);
+  assert.equal(dsh.verifiedVersion, verifiedVersions.dsh);
+  assert.equal(dsh.verifiedVersion, pkg.engines.dsh);
+  assert.ok(dsh.keys.includes("toolSdk") && dsh.keys.includes("streamYield"));
+  assert.equal(compact.actualVersion, "10.99.0-test");
+  assert.equal(compact.verifiedVersion, "10.3.8");
+  assert.equal(compact.running, true);
+  assert.deepEqual(compact.keys, ["compactCards", "compactRoutes", "compactStorage"]);
+  assert.deepEqual(calls, [["dsh-live-compact", "file:///profile/package.json"]]);
+  assert.equal(status.flags.toolSdk, true);
+  assert.equal(status.flags.streamYield, false);
+  assert.equal(status.flags.compactCards, null);
+  // Actual/verified versions never enable or replace a requested switch.
+  assert.equal(readStatus(ctx, () => false).flags.toolSdk, false);
 });

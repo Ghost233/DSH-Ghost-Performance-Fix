@@ -5,7 +5,11 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const { SettingsFormModel, SettingsForm, Switch } = require("@deepseek-ai/dsh-client-ui-primitives");
     const ns = "ghost-performance-fix";
-    const keys = ["inventory", "configuration", "timeline", "terminal", "gateway", "compactCards", "compactRoutes"];
+    const groups = [
+      { id: "dsh", keys: ["inventory", "configuration", "timeline", "terminal", "gateway", "toolSdk", "streamYield"] },
+      { id: "liveCompact", keys: ["compactCards", "compactRoutes", "compactStorage"] },
+    ];
+    const keys = groups.flatMap(group => group.keys);
     const zh = {
       inventory: "插件清单后台读取",
       inventoryInfo: "在后台线程读取插件清单、图标和语言包。",
@@ -17,10 +21,21 @@ window.__ModuleLoader__.load({
       terminalInfo: "将重复探测间隔从 1 秒延长到 2 秒。",
       gateway: "网关发送背压",
       gatewayInfo: "流式发送积压到 256 KiB 时开始等待，默认阈值为 1 MiB。",
+      toolSdk: "工具 SDK 声明复用",
+      toolSdkInfo: "相同工具定义与 Schema 复用已校验的 TypeScript 声明；说明或结构变化时重新生成，参数校验不变。",
+      streamYield: "流式分片分批让出",
+      streamYieldInfo: "大量连续流式分片时分批让出事件循环，不修改内容，也不拆分单个超大块。",
       compactCards: "Live Compact 历史卡片",
       compactCardsInfo: "构建卡片时复用文本和整行索引。",
       compactRoutes: "Live Compact 模型路由",
       compactRoutesInfo: "按优先级读取模型配置，确定路由后停止查询。",
+      compactStorage: "Live Compact 预编译复用",
+      compactStorageInfo: "同一连接复用固定 SQLite 预编译语句，不减少 fsync，不跨请求保留凭据。",
+      dsh: "DeepSeek Harness",
+      liveCompact: "Live Compact SQLite",
+      actualVersion: "实际版本",
+      verifiedVersion: "验证版本",
+      notRunning: "未运行",
       save: "保存",
       saving: "保存中…",
       saveFailed: "保存失败，草稿已保留。",
@@ -55,10 +70,21 @@ window.__ModuleLoader__.load({
       terminalInfo: "Increase the repeat interval from 1 to 2 seconds.",
       gateway: "Gateway backpressure",
       gatewayInfo: "Wait at 256 KiB of queued stream data instead of 1 MiB.",
+      toolSdk: "Reuse tool SDK declarations",
+      toolSdkInfo: "Reuse validated TypeScript declarations while tool definitions and schemas stay identical; regenerate on changes. Argument validation is unchanged.",
+      streamYield: "Yield during stream bursts",
+      streamYieldInfo: "Yield to the event loop in batches during long bursts of decoded chunks. Content is unchanged and one large chunk is not split.",
       compactCards: "Live Compact history cards",
       compactCardsInfo: "Reuse text and line indexes when building cards.",
       compactRoutes: "Live Compact model routing",
       compactRoutesInfo: "Stop reading lower-priority providers once the route is known.",
+      compactStorage: "Live Compact statement reuse",
+      compactStorageInfo: "Reuse fixed SQLite prepared statements per connection. fsync behavior is unchanged and credentials are not kept across requests.",
+      dsh: "DeepSeek Harness",
+      liveCompact: "Live Compact SQLite",
+      actualVersion: "Actual version",
+      verifiedVersion: "Verified version",
+      notRunning: "Not running",
       save: "Save",
       saving: "Saving…",
       saveFailed: "Save failed. Draft retained.",
@@ -101,6 +127,14 @@ window.__ModuleLoader__.load({
       const disabled = !state.writable || state.saving;
       const line = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 };
       const button = { border: "1px solid color-mix(in srgb,currentColor 25%,transparent)", borderRadius: 8, padding: "6px 12px", fontSize: 13 };
+      function versionLabel(id) {
+        const target = status?.targets?.find(item => item.id === id) ?? (id === "dsh"
+          ? { actualVersion: status?.version, verifiedVersion: null }
+          : { actualVersion: status?.compactVersion, verifiedVersion: null, running: status?.compactRunning });
+        const actual = target?.actualVersion ?? (id === "liveCompact" && target?.running === false ? t("notRunning") : t("unknown"));
+        const verified = target?.verifiedVersion ?? t("unknown");
+        return `${t("actualVersion")} ${actual} · ${t("verifiedVersion")} ${verified}`;
+      }
       function row(key) {
         const compact = key.startsWith("compact");
         const restart = key === "gateway" || key === "terminal";
@@ -124,9 +158,13 @@ window.__ModuleLoader__.load({
       return h(SettingsForm, { state, onSave: props.save, onDiscard: props.discard,
         labels: Object.fromEntries(["save", "saving", "saveFailed", "readOnly", "unavailable"].map(k => [k, t(k)])) },
         h("div", { id: ns },
-          h("div", { style: { ...line, flexWrap: "wrap", marginBottom: 12 } },
-            h("strong", null, t("title")), h("span", { style: { fontSize: 12 } }, status?.version ? `DSH ${status.version}` : "DSH")),
-          ...keys.map(row),
+          h("div", { style: { ...line, flexWrap: "wrap", marginBottom: 12 } }, h("strong", null, t("title"))),
+          ...groups.flatMap(group => [
+            h("div", { key: group.id + "-heading", style: { ...line, flexWrap: "wrap", marginTop: 14, paddingTop: 4 } },
+              h("strong", { style: { fontWeight: 600 } }, t(group.id)),
+              h("span", { style: { fontSize: 12 } }, versionLabel(group.id))),
+            ...group.keys.map(row),
+          ]),
           h("div", { style: { ...line, flexWrap: "wrap" } },
             h("span", { role: "status" }, t(state.saving ? "saving" : state.dirty ? "dirty" : "saved")),
             h("div", { style: { display: "flex", gap: 8 } },

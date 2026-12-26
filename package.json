@@ -1,6 +1,6 @@
 {
   "name": "dsh-ghost-performance-fix",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Personal opt-in performance fixes for DeepSeek Harness",
   "private": true,
   "license": "MIT",
