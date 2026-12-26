@@ -29,12 +29,12 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url))
 const client = readFileSync(new URL("../" + pkg.exports["./client"], import.meta.url), "utf8");
 const keys = Object.keys(Config({}));
 
-function mount(scope, status) {
+function mount(scope, status, locale = "zh") {
   let page, props, labels;
   const react = { createElement: (type, props, ...children) => ({ type, props, children }),
     useState: () => [status], useEffect() {} };
   const primitives = { SettingsFormModel, SettingsForm: "form", Switch: "switch" };
-  const ctx = { effect: fn => fn(), locale: { register: (_, data) => { labels = data.zh; } },
+  const ctx = { effect: fn => fn(), locale: { register: (_, data) => { labels = data[locale]; } },
     configForms: { get: ns => { assert.equal(ns, "ghost-performance-fix"); return scope; }, whileServed: (_, fn) => fn() },
     slots: { inject: (_, fn) => fn(), register(entry, Page) {
       assert.equal(entry.name, "plugins.bundle.config"); assert.equal(entry.key, pkg.name);
@@ -49,11 +49,34 @@ function mount(scope, status) {
     const form = page();
     const walk = n => [n, ...(n.children ?? []).flatMap(walk)];
     const nodes = walk(form);
-    return { ...form.props, switches: nodes.filter(n => n.type === "switch").map(n => n.props),
+    return { ...form.props, nodes, switches: nodes.filter(n => n.type === "switch").map(n => n.props),
       click: label => nodes.find(n => n.type === "button" && n.children[0] === label).props.onClick(),
       text: nodes.filter(n => typeof n === "string").join(" ") };
   };
 }
+
+test("all switches describe risk and impact before enabling, in both locales", () => {
+  const base = Object.fromEntries(keys.map(k => [k, false]));
+  const scope = { subscribe: () => () => {}, getSnapshot: () => ({ status: "ready", writable: true, revision: 1, user: {}, base, value: base }) };
+  for (const locale of ["zh", "en"]) {
+    const { nodes, switches } = mount(scope, null, locale)();
+    const ids = nodes.filter(n => n.props?.id).map(n => n.props.id);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.equal(switches.length, 13);
+    for (const [i, control] of switches.entries()) {
+      const [badge, description] = control.describedBy.split(" ");
+      const risk = nodes.find(n => n.props?.id === badge).children[0];
+      const info = nodes.find(n => n.props?.id === description).children[0].children[0];
+      assert.equal(description, "ghost-performance-fix" + keys[i]);
+      assert.ok(control.label && info.length > 20);
+      assert.match(risk, locale === "zh" ? /^(低|中|高)风险$/ : /^(Low|Medium|High) risk$/);
+      if (keys[i] === "gateway") {
+        assert.equal(risk, locale === "zh" ? "高风险" : "High risk");
+        assert.match(info, /所有客户端.*重连|all clients.*reconnect/);
+      }
+    }
+  }
+});
 
 test("bundle page saves each boolean, reloads, discards, reports conflicts and clears overrides", async () => {
   assert.equal(pkg.dsh.client.platform, "web");
