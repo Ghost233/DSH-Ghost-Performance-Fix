@@ -71,7 +71,7 @@ window.__ModuleLoader__.load({
       compat: "兼容",
       unchecked: "兼容性未确认",
       missing: "Live Compact 未运行",
-      restart: "更改后需重启 Host",
+      restart: "需重启", restartDetail: "需重启 Host",
       pending: "等待重启 Host",
       live: "无需重启",
       waiting: "待 Live Compact 读取此开关",
@@ -128,7 +128,7 @@ window.__ModuleLoader__.load({
       compat: "Compatible",
       unchecked: "Compatibility unknown",
       missing: "Live Compact inactive",
-      restart: "Requires Host restart",
+      restart: "Restart required", restartDetail: "Restart required for the Host",
       pending: "Restart pending",
       live: "No restart",
       waiting: "Waiting for Live Compact to read this option",
@@ -174,16 +174,19 @@ window.__ModuleLoader__.load({
         const labels = compact && status?.compactRunning != null
           ? [t(missing ? "missing" : compatible ? "read" : "waiting"), t(effect)]
           : [t(compatible ? "compat" : "unchecked"), t(effect)];
-        labels.push(t(pending ? "pending" : restart ? "restart" : "live"));
+        if (pending) labels.push(t("pending"));
         const risk = risks[key];
+        const requirement = t(restart ? "restart" : "live");
+        const details = t(risk) + " · " + (restart ? t("restartDetail") : requirement);
         const description = ns + key;
         const badge = description + "-risk";
         return h("div", { key, style: { ...line, alignItems: "flex-start", padding: "14px 0", borderTop: "1px solid color-mix(in srgb,currentColor 12%,transparent)" } },
           h("div", { style: { minWidth: 0, lineHeight: 1.55, overflowWrap: "anywhere" } },
             h("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 8px" } },
               h("strong", { style: { fontWeight: 600 } }, t(key)),
-              h("span", { id: badge, style: { ...badgeColors[risk], fontSize: 12, fontWeight: 600,
-                lineHeight: "20px", padding: "0 7px", borderRadius: 6, whiteSpace: "nowrap" } }, t(risk))),
+              h("span", { id: badge, role: "note", title: details, "aria-label": details,
+                style: { ...badgeColors[risk], fontSize: 12, fontWeight: 600,
+                lineHeight: "20px", padding: "0 7px", borderRadius: 6, whiteSpace: "nowrap" } }, requirement)),
             h("div", { id: description, style: { marginTop: 4 } },
               h("div", { style: { fontSize: 13 } }, t(key + "Info")),
               h("div", { style: { fontSize: 12, opacity: .78, marginTop: 4 } }, labels.join(" · ")))),

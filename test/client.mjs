@@ -65,13 +65,20 @@ test("all switches describe risk and impact before enabling, in both locales", (
     assert.equal(switches.length, 13);
     for (const [i, control] of switches.entries()) {
       const [badge, description] = control.describedBy.split(" ");
-      const risk = nodes.find(n => n.props?.id === badge).children[0];
+      const tag = nodes.find(n => n.props?.id === badge);
       const info = nodes.find(n => n.props?.id === description).children[0].children[0];
       assert.equal(description, "ghost-performance-fix" + keys[i]);
       assert.ok(control.label && info.length > 20);
-      assert.match(risk, locale === "zh" ? /^(低|中|高)风险$/ : /^(Low|Medium|High) risk$/);
+      const restart = ["terminal", "gateway"].includes(keys[i]);
+      const label = locale === "zh" ? (restart ? "需重启" : "无需重启") : (restart ? "Restart required" : "No restart");
+      assert.equal(tag.children[0], label);
+      const medium = ["terminal", "toolSdk", "historyGuard", "compactRoutes"].includes(keys[i]);
+      const index = keys[i] === "gateway" ? 2 : medium ? 1 : 0;
+      const risk = (locale === "zh" ? ["低风险", "中风险", "高风险"] : ["Low risk", "Medium risk", "High risk"])[index];
+      assert.equal(tag.props.style.background, ["#daf6ed", "#fff0cb", "#ffe3e8"][index]);
+      assert.ok(tag.props["aria-label"].includes(risk) && tag.props.title.includes(label));
       if (keys[i] === "gateway") {
-        assert.equal(risk, locale === "zh" ? "高风险" : "High risk");
+        assert.ok(tag.props.title.includes("Host"));
         assert.match(info, /所有客户端.*重连|all clients.*reconnect/);
       }
     }
