@@ -76,6 +76,7 @@ window.__ModuleLoader__.load({
       saved: "已保存",
       on: "已生效",
       off: "未开启",
+      native: "由 DSH 管理", nativeInfo: "已保留原设置。此开关仅控制旧搜索引擎，不影响当前搜索。",
       unknown: "状态未知",
       compat: "兼容",
       unchecked: "兼容性未确认",
@@ -140,6 +141,7 @@ window.__ModuleLoader__.load({
       saved: "Saved",
       on: "Active",
       off: "Off",
+      native: "Managed by DSH", nativeInfo: "Preference retained. This switch only affects the legacy search engine.",
       unknown: "Status unknown",
       compat: "Compatible",
       unchecked: "Compatibility unknown",
@@ -179,6 +181,7 @@ window.__ModuleLoader__.load({
         return `${t("actualVersion")} ${actual} · ${t("verifiedVersion")} ${verified}`;
       }
       function row(key) {
+        const native = status?.nativeSearch && key.startsWith("search");
         const compact = key.startsWith("compact");
         const restart = key === "gateway" || key === "terminal";
         const active = status?.flags?.[key];
@@ -204,9 +207,9 @@ window.__ModuleLoader__.load({
                 style: { ...badgeColors[risk], fontSize: 12, fontWeight: 600,
                 lineHeight: "20px", padding: "0 7px", borderRadius: 6, whiteSpace: "nowrap" } }, requirement)),
             h("div", { id: description, style: { marginTop: 4 } },
-              h("div", { style: { fontSize: 13 } }, t(key + "Info")),
-              h("div", { style: { fontSize: 12, opacity: .78, marginTop: 4 } }, labels.join(" · ")))),
-          h(Switch, { label: t(key), describedBy: badge + " " + description, checked: state.values[key], disabled,
+              h("div", { style: { fontSize: 13 } }, t(native ? "nativeInfo" : key + "Info")),
+              h("div", { style: { fontSize: 12, opacity: .78, marginTop: 4 } }, native ? t("native") : labels.join(" · ")))),
+          h(Switch, { label: t(key), describedBy: badge + " " + description, checked: state.values[key], disabled: disabled || !!native,
             onChange: next => props.edit(key, String(next)) }));
       }
       return h(SettingsForm, { state, onSave: props.save, onDiscard: props.discard,

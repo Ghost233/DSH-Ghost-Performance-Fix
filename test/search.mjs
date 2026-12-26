@@ -183,3 +183,28 @@ test("desktop root never and isolated tool first-search bind only the working pr
   rows.push(entry);scope.emit("internal/service","sessionQuery",one);await tick();
   assert.equal(status("searchLocal"),true);await fiber.dispose();assert.equal(one.searchEvents,Engine.prototype.searchEvents);await one.close();
 });
+
+test("native sessionSearch owns field searches and releases the legacy hook", async t => {
+  let path;
+  try { path = resolveHost("dsh-session-search-sqlite"); } catch { return t.skip("legacy host"); }
+  const { SqliteSessionSearch } = await import(path);
+  const { setupSearch } = await import("../search.js");
+  const { readStatus } = await import("../status.js");
+  const disk = { ...storage(), persistenceId: "fixture", drainFlushed() {} };
+  const { ctx, db, stop } = fixture(t, all(), disk);
+  stop();
+  const status = setupSearch(ctx, () => true);
+  await tick();
+  assert.equal(status("searchReuse"), true);
+  const native = new SqliteSessionSearch(ctx, { indexPath: ":memory:", warmup: false });
+  await tick();
+  const query = { sessionId: "c", query: "needle", fields: ["tool-call"] };
+  const result = await native.searchSession(query);
+  assert.equal(result.items.length, 2);
+  assert.deepEqual(await native.searchSession(query), result);
+  assert.equal((await native.searchSession({ ...query, fields: ["prompt"] })).items.length, 0);
+  assert.equal(native.searchSession, SqliteSessionSearch.prototype.searchSession);
+  assert.equal(db.searchEvents, Engine.prototype.searchEvents);
+  assert.equal(status("searchReuse"), null);
+  assert.equal(readStatus(ctx, () => true).nativeSearch, true);
+});

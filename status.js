@@ -1,7 +1,7 @@
 import { hostVersion as version } from "./runtime.js";
 
 // Display-only compatibility labels. Switches never branch on these versions.
-export const verifiedVersions = { dsh: "0.4.0-alpha.1", history: "0.4.0-alpha.1", search: "0.4.0-alpha.1", liveCompact: "10.3.8" };
+export const verifiedVersions = { dsh: "0.4.0-rc.1", history: "0.4.0-rc.1", search: "0.4.0-rc.1", liveCompact: "10.3.8" };
 export const groups = [
   { id: "dsh", name: "DeepSeek Harness", keys: ["inventory", "configuration", "timeline", "terminal", "gateway", "toolSdk", "streamYield"] },
   { id: "history", name: "DeepSeek Harness · Session history", keys: ["historyOpen","historyOlder","historyGuard"] },
@@ -55,7 +55,7 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
     compactStorage: lastRead("compactStorage"),
   };
   const actual = { dsh: version, history: version, search: version, liveCompact: compactVersion };
-  return { version, compactRunning: running, compactVersion,
+  return { version, nativeSearch: !!ctx.get("sessionSearch"), compactRunning: running, compactVersion,
     targets: groups.map(group => ({ ...group, actualVersion: actual[group.id], verifiedVersion: verifiedVersions[group.id],
       ...(group.id === "liveCompact" ? { running } : {}) })),
     flags };

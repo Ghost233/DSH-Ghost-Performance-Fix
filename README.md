@@ -2,6 +2,12 @@
 
 **这是 Ghost233 维护的个人性能优化项目，与 DeepSeek Harness（DSH）官方无隶属关系。** 目标是减少长会话中的主线程停顿、重复计算和同步文件读取。插件使用 DSH 的组合层和服务，部分优化依赖运行时内部方法，不改写 Station 安装目录，也不负责采集 CPU 报告。
 
+## 1.1.0 兼容性
+
+支持 DSH `0.4.0-alpha.1` 和 `0.4.0-rc.1`。本次在后者验证，保留前者的搜索路径。
+检测到独立的 `sessionSearch` 服务时，侧栏与 Agent 搜索由 DSH 管理。新版官方 SQLite 服务负责目标会话检查、增量索引和后台分批。三个旧搜索开关保留保存值并显示为只读，不控制新索引。插件不会迁移或重写搜索数据库。下表中的搜索设置仅适用于旧服务。
+When DSH provides sessionSearch, it manages search indexing. Legacy preferences are retained and read-only.
+
 ## 开关与支持版本
 
 在 DSH 的「插件 → Ghost 性能优化 → 设置」中勾选需要的项目并保存。**十六项默认全部关闭**。1.0.5 新增首屏分页、历史翻页和超限保护。取消勾选再保存即可独立关闭。建议每次只改一项，用相近负载检查效果。
@@ -16,26 +22,26 @@
 
 | 目标分组 / 优化及设置键 | Fix 版本 | DSH 支持版本 | 目标组件与版本 | 开启后的行为 | 关闭与生效时机 |
 |---|---|---|---|---|---|
-| DeepSeek Harness / 插件清单 `inventory` | 1.0.0 | 0.4.0-alpha.1 | dsh-host-plugin-inventory、dsh-app-boot 0.4.0-alpha.1 | 同一请求按包名和基址去重，在 Worker 中读取语言包、清单和图标 | 下次请求恢复原生 `list()` |
-| DeepSeek Harness / 配置读取 `configuration` | 1.0.0 | 0.4.0-alpha.1 | dsh-settings、dsh-config-editor 0.4.0-alpha.1 | 仅官方设置服务在同一同步批次复用 `configuration()` 结果 | 下次访问恢复逐次读取 |
-| DeepSeek Harness / 时间线语言 `timeline` | 1.0.0 | 0.4.0-alpha.1 | dsh-timeline 0.4.0-alpha.1 | 仅在隔离的 Timeline 作用域复用语言偏好，最长 1 秒 | 下次查询委托原生设置服务 |
-| DeepSeek Harness / 终端探测 `terminal` | 1.0.0 | 0.4.0-alpha.1 | dsh-terminal-panel 0.4.0-alpha.1，macOS 验证 | 重复探测间隔 1000 → 2000 ms | 恢复 1000 ms，开关均需重启 Host |
-| DeepSeek Harness / 网关背压 `gateway` | 1.0.0 | 0.4.0-alpha.1 | dsh-api-gateway 0.4.0-alpha.1 | WebSocket 流发送积压阈值从 1 MiB 降至 256 KiB，较早等待积压消退 | 恢复 1 MiB，开关均需重启 Host |
-| DeepSeek Harness / 工具 SDK 声明 `toolSdk` | 1.0.4 | 0.4.0-alpha.1 | dsh-tool-registry-ptc 0.4.0-alpha.1 | 按当前绑定、名称、描述、输入/输出 Schema、运行格式和隔离模式生成内容指纹；指纹相同才复用上次成功生成的 TypeScript SDK，变化时重新走宿主 `renderSdk` 校验与生成。不缓存失败结果，不改变工具参数校验 | 关闭后直接调用原 `renderSdk`；开关无需重启 |
-| DeepSeek Harness / 流式分片让出 `streamYield` | 1.0.4 | 0.4.0-alpha.1 | dsh-llm 流式事件（LLM 适配器输出） | 大量连续已解码分片按每 16 片且距上次让出满 8 ms 的节奏分批让出事件循环；不修改内容、不缓冲、不拆分单个超大块，保留取消信号处理 | 关闭后直接传递原来源流；开关无需重启 |
-| 会话与历史传输 / 首屏历史智能分页 `historyOpen` | 1.0.5 | 0.4.0-alpha.1 | dsh-api-session-controller 0.4.0-alpha.1 | 首屏目标 4 MiB，保留完整消息组，较早内容可向上加载。 | 下次打开或重新订阅 |
-| 会话与历史传输 / 历史翻页智能分页 `historyOlder` | 1.0.5 | 0.4.0-alpha.1 | dsh-api-session-controller 0.4.0-alpha.1 | 向上翻页时按 4 MiB 目标控制返回量，不改变缺口修复。 | 下次向上翻页 |
-| 会话与历史传输 / 超大消息断线保护 `historyGuard` | 1.0.5 | 0.4.0-alpha.1 | dsh-api-session-controller 0.4.0-alpha.1 | 隔离超限的会话订阅，防止共享连接断开。建议同时开启首屏分页。 | 下次打开或重新订阅 |
+| DeepSeek Harness / 插件清单 `inventory` | 1.0.0 | 0.4.0-rc.1 | dsh-host-plugin-inventory、dsh-app-boot 0.4.0-rc.1 | 同一请求按包名和基址去重，在 Worker 中读取语言包、清单和图标 | 下次请求恢复原生 `list()` |
+| DeepSeek Harness / 配置读取 `configuration` | 1.0.0 | 0.4.0-rc.1 | dsh-settings、dsh-config-editor 0.4.0-rc.1 | 仅官方设置服务在同一同步批次复用 `configuration()` 结果 | 下次访问恢复逐次读取 |
+| DeepSeek Harness / 时间线语言 `timeline` | 1.0.0 | 0.4.0-rc.1 | dsh-timeline 0.4.0-rc.1 | 仅在隔离的 Timeline 作用域复用语言偏好，最长 1 秒 | 下次查询委托原生设置服务 |
+| DeepSeek Harness / 终端探测 `terminal` | 1.0.0 | 0.4.0-rc.1 | dsh-terminal-panel 0.4.0-rc.1，macOS 验证 | 重复探测间隔 1000 → 2000 ms | 恢复 1000 ms，开关均需重启 Host |
+| DeepSeek Harness / 网关背压 `gateway` | 1.0.0 | 0.4.0-rc.1 | dsh-api-gateway 0.4.0-rc.1 | WebSocket 流发送积压阈值从 1 MiB 降至 256 KiB，较早等待积压消退 | 恢复 1 MiB，开关均需重启 Host |
+| DeepSeek Harness / 工具 SDK 声明 `toolSdk` | 1.0.4 | 0.4.0-rc.1 | dsh-tool-registry-ptc 0.4.0-rc.1 | 按当前绑定、名称、描述、输入/输出 Schema、运行格式和隔离模式生成内容指纹；指纹相同才复用上次成功生成的 TypeScript SDK，变化时重新走宿主 `renderSdk` 校验与生成。不缓存失败结果，不改变工具参数校验 | 关闭后直接调用原 `renderSdk`；开关无需重启 |
+| DeepSeek Harness / 流式分片让出 `streamYield` | 1.0.4 | 0.4.0-rc.1 | dsh-llm 流式事件（LLM 适配器输出） | 大量连续已解码分片按每 16 片且距上次让出满 8 ms 的节奏分批让出事件循环；不修改内容、不缓冲、不拆分单个超大块，保留取消信号处理 | 关闭后直接传递原来源流；开关无需重启 |
+| 会话与历史传输 / 首屏历史智能分页 `historyOpen` | 1.0.5 | 0.4.0-rc.1 | dsh-api-session-controller 0.4.0-rc.1 | 首屏目标 4 MiB，保留完整消息组，较早内容可向上加载。 | 下次打开或重新订阅 |
+| 会话与历史传输 / 历史翻页智能分页 `historyOlder` | 1.0.5 | 0.4.0-rc.1 | dsh-api-session-controller 0.4.0-rc.1 | 向上翻页时按 4 MiB 目标控制返回量，不改变缺口修复。 | 下次向上翻页 |
+| 会话与历史传输 / 超大消息断线保护 `historyGuard` | 1.0.5 | 0.4.0-rc.1 | dsh-api-session-controller 0.4.0-rc.1 | 隔离超限的会话订阅，防止共享连接断开。建议同时开启首屏分页。 | 下次打开或重新订阅 |
 | 会话搜索 / 单会话局部索引 `searchLocal` | 1.0.8 | 0.4.0-alpha.1 | dsh-session-query-sqlite 0.4.0-alpha.1 | 搜索会话内事件时只核对目标历史，减少无关读取。首次搜索仍可能加载目标日志，跨会话搜索仍需全局核对。 | 下次搜索生效 |
 | 会话搜索 / 复用活跃会话索引 `searchReuse` | 1.0.8 | 0.4.0-alpha.1 | dsh-session-query-sqlite 0.4.0-alpha.1 | 未变化的会话复用已有索引，追加时复用前缀指纹。变更会话仍会重建搜索文档，避免旧消息可见性出错。 | 下次搜索生效 |
 | 会话搜索 / 分批处理搜索索引 `searchYield` | 1.0.8 | 0.4.0-alpha.1 | dsh-session-query-sqlite 0.4.0-alpha.1 | 分批核对历史，让界面请求有机会先执行。搜索可能稍慢，单次日志解析和数据库提交仍可能短暂停顿。 | 下次搜索生效 |
-| Live Compact SQLite / 历史构卡 `compactCards` | 1.0.0 | 0.4.0-alpha.1 | Live Compact SQLite（当前验证 10.3.8；历史验证 10.3.5） | 单次选择内复用事件文本与整行索引；同一选择内缓存归一化匹配结果，长文本先用精确整行集合排除缺失行，再做原文边界匹配，保留原文语义与指令保护 | 下一次选择恢复原路径 |
-| Live Compact SQLite / 模型路由 `compactRoutes` | 1.0.0 | 0.4.0-alpha.1 | Live Compact SQLite（当前验证 10.3.8；历史验证 10.3.5） | 按需取值，10.3.8 起可跨请求复用路由字段。每次校验配置文件、组合层和条目变化，重载时失效。无法安全投影时回到原读取路径 | 下一次路由判断恢复原路径 |
-| Live Compact SQLite / 预编译复用 `compactStorage` | 1.0.4 | 0.4.0-alpha.1 | Live Compact SQLite 10.3.8 | 在同一 SQLite 连接内复用固定预编译语句。不减少 fsync，保留锁、事务与崩溃恢复语义，不跨请求保留凭据 | 下一次读取恢复原路径；需 SQLite 侧读取此开关 |
+| Live Compact SQLite / 历史构卡 `compactCards` | 1.0.0 | 0.4.0-rc.1 | Live Compact SQLite（当前验证 10.3.8；历史验证 10.3.5） | 单次选择内复用事件文本与整行索引；同一选择内缓存归一化匹配结果，长文本先用精确整行集合排除缺失行，再做原文边界匹配，保留原文语义与指令保护 | 下一次选择恢复原路径 |
+| Live Compact SQLite / 模型路由 `compactRoutes` | 1.0.0 | 0.4.0-rc.1 | Live Compact SQLite（当前验证 10.3.8；历史验证 10.3.5） | 按需取值，10.3.8 起可跨请求复用路由字段。每次校验配置文件、组合层和条目变化，重载时失效。无法安全投影时回到原读取路径 | 下一次路由判断恢复原路径 |
+| Live Compact SQLite / 预编译复用 `compactStorage` | 1.0.4 | 0.4.0-rc.1 | Live Compact SQLite 10.3.8 | 在同一 SQLite 连接内复用固定预编译语句。不减少 fsync，保留锁、事务与崩溃恢复语义，不跨请求保留凭据 | 下一次读取恢复原路径；需 SQLite 侧读取此开关 |
 
 ## 会话搜索（1.0.8，桌面隔离服务支持自 1.0.9 起）
 
-1.0.9 会在各自的 Loader 作用域查找 SQLite 搜索引擎。桌面默认根服务关闭全文搜索，Agent 工具使用独立引擎。只有可执行全文搜索的引擎挂载成功才报告状态。1.0.8 在这类组合下可能误报生效，请升级到 1.0.9。
+在旧版 DSH 上，1.0.9 会在各自的 Loader 作用域查找 SQLite 搜索引擎。桌面默认根服务关闭全文搜索，Agent 工具使用独立引擎。只有可执行全文搜索的引擎挂载成功才报告状态。1.0.8 在这类组合下可能误报生效，请升级到 1.0.9。
 
 三项设置仅用于官方 dsh-session-query-sqlite。默认关闭，保存后从下一次搜索起生效。不会自动搜索或归档，也不会改变工具和客户端的授权范围。
 

@@ -98,17 +98,22 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
       revision++; return true;
     } };
   const targets = [
-    { id: "dsh", name: "DeepSeek Harness", actualVersion: pkg.engines.dsh, verifiedVersion: pkg.engines.dsh },
+    { id: "dsh", name: "DeepSeek Harness", actualVersion: hostVersion, verifiedVersion: verifiedVersions.dsh },
     { id: "liveCompact", name: "Live Compact SQLite", actualVersion: null, verifiedVersion: verifiedVersions.liveCompact, running: false },
   ];
-  const view = () => mount(scope, { version: pkg.engines.dsh, flags: base, compactRunning: false, targets });
+  const view = () => mount(scope, { version: hostVersion, flags: base, compactRunning: false, targets });
   const save = async page => { page().onSave(); await new Promise(resolve => setImmediate(resolve)); };
   const first = view();
   assert.match(first().text, /DeepSeek Harness/);
   assert.match(first().text, /会话与历史传输/);
   assert.match(first().text, /会话搜索/);
   assert.match(first().text, /Live Compact SQLite/);
-  assert.match(first().text, /实际版本 0\.4\.0-alpha\.1 · 验证版本 0\.4\.0-alpha\.1/);
+  assert.ok(first().text.includes(`实际版本 ${hostVersion} · 验证版本 ${verifiedVersions.dsh}`));
+  for (const locale of ["zh", "en"]) {
+    const page = mount(scope, { nativeSearch: true, flags: base, targets }, locale)();
+    assert.ok(page.text.includes(locale === "zh" ? "由 DSH 管理" : "Managed by DSH"));
+    assert.deepEqual(page.switches.filter(x => x.disabled).map(x => x.label), page.switches.slice(10, 13).map(x => x.label));
+  }
   assert.match(first().text, /实际版本 未运行 · 验证版本 10\.3\.8/);
   for (const [i, key] of keys.entries()) {
     const page = view(); assert.equal(page().switches.length, keys.length);
@@ -195,7 +200,7 @@ test("status groups targets with actual and verified versions without gating swi
   assert.equal(status.compactVersion, "10.99.0-test");
   assert.equal(dsh.actualVersion, hostVersion);
   assert.equal(dsh.verifiedVersion, verifiedVersions.dsh);
-  assert.equal(dsh.verifiedVersion, pkg.engines.dsh);
+  assert.ok(pkg.engines.dsh.split(" || ").includes(dsh.verifiedVersion));
   assert.ok(dsh.keys.includes("toolSdk") && dsh.keys.includes("streamYield"));
   assert.equal(compact.actualVersion, "10.99.0-test");
   assert.equal(compact.verifiedVersion, "10.3.8");

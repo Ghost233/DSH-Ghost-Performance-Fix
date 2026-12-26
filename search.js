@@ -174,7 +174,10 @@ export function setupSearch(ctx, enabled) {
     queued = false;
     if (disposed || !host?.Engine) return;
     const providers = new Set();
+    // The dedicated provider owns both tool and sidebar searches. Never modify its index.
+    const native = ctx.get("sessionSearch");
     function add(scope) {
+      if (native) return;
       const query = scope?.get("sessionQuery");
       const engine = query?.[Symbol.for("cordis.original")] ?? query;
       if (engine instanceof host.Engine && engine.config?.openAt !== "never" && !engine._closed) providers.add(engine);
@@ -200,7 +203,7 @@ export function setupSearch(ctx, enabled) {
     queueMicrotask(refresh);
   }
   ctx.on("internal/service", name => {
-    if (name === "sessionQuery" || name === "loader") schedule();
+    if (name === "sessionSearch" || name === "sessionQuery" || name === "loader") schedule();
   }, { global: true });
   ctx.on("app-boot/config-reload", schedule, { global: true });
   ctx.effect(() => {
