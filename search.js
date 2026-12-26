@@ -166,13 +166,50 @@ export function installSearch(engine, enabled) {
 }
 
 export function setupSearch(ctx, enabled) {
-  let attached;
-  ctx.inject(["sessionQuery"], scope => scope.effect(() => {
-    const engine = scope.get("sessionQuery");
-    const stop = installSearch(engine, enabled);
-    if (!stop) return;
-    attached = stop;
-    return () => { if (attached === stop) attached = undefined; stop(); };
-  }));
-  return key => attached?.active() ? enabled(key) : null;
+  // Web mounts a disabled root and a separate first-search engine inside
+  // optional-session-search. Resolve each provider in its own Loader scope.
+  const installed = new Map();
+  let disposed = false, queued = false;
+  function refresh() {
+    queued = false;
+    if (disposed || !host?.Engine) return;
+    const providers = new Set();
+    function add(scope) {
+      const query = scope?.get("sessionQuery");
+      const engine = query?.[Symbol.for("cordis.original")] ?? query;
+      if (engine instanceof host.Engine && engine.config?.openAt !== "never" && !engine._closed) providers.add(engine);
+    }
+    add(ctx);
+    for (const entry of ctx.get("loader")?.entries() ?? []) {
+      if (entry.options?.name === "@deepseek-ai/dsh-session-query-sqlite" && !entry.disabled) add(entry.ctx);
+    }
+    for (const [engine, stop] of installed) {
+      if (providers.has(engine)) continue;
+      stop();
+      installed.delete(engine);
+    }
+    for (const engine of providers) {
+      if (installed.has(engine)) continue;
+      const stop = installSearch(engine, enabled);
+      if (stop) installed.set(engine, stop);
+    }
+  }
+  function schedule() {
+    if (queued || disposed) return;
+    queued = true;
+    queueMicrotask(refresh);
+  }
+  ctx.on("internal/service", name => {
+    if (name === "sessionQuery" || name === "loader") schedule();
+  }, { global: true });
+  ctx.on("app-boot/config-reload", schedule, { global: true });
+  ctx.effect(() => {
+    schedule();
+    return () => {
+      disposed = true;
+      for (const stop of installed.values()) stop();
+      installed.clear();
+    };
+  });
+  return key => installed.size && [...installed.values()].every(stop => stop.active()) ? enabled(key) : null;
 }

@@ -168,3 +168,18 @@ test("all independent flag combinations return the same result as the native eng
     assert.deepEqual(await globalSearch(db),global);
   }
 });
+test("desktop root never and isolated tool first-search bind only the working provider", async t => {
+  const {setupSearch}=await import("../search.js");const {ctx,db,stop,live}=fixture(t,all(),undefined,"never");stop();
+  const scope=ctx.isolate("sessionQuery");const rows=[];ctx.provide("loader",{entries:()=>rows});
+  const makeTool=()=>new Engine(scope,{path:":memory:",openAt:"first-search"});
+  const entry={ctx:scope,options:{name:"@deepseek-ai/dsh-session-query-sqlite",id:"optional-session-query-sqlite"}};
+  const one=makeTool();rows.push(entry);let status;
+  const fiber=ctx.plugin({name:"isolated-fix",apply(child){status=setupSearch(child,()=>true)}});await fiber.await();await tick();
+  assert.equal(db.searchEvents,Engine.prototype.searchEvents);
+  assert.notEqual(one.searchEvents,Engine.prototype.searchEvents);assert.equal(status("searchLocal"),true);
+  await events(scope.get("sessionQuery"),"a");assert.equal(live.get("b").reads,0);
+  rows.pop();scope.emit("internal/service","sessionQuery",undefined);await tick();
+  assert.equal(one.searchEvents,Engine.prototype.searchEvents);assert.equal(status("searchLocal"),null);
+  rows.push(entry);scope.emit("internal/service","sessionQuery",one);await tick();
+  assert.equal(status("searchLocal"),true);await fiber.dispose();assert.equal(one.searchEvents,Engine.prototype.searchEvents);await one.close();
+});
