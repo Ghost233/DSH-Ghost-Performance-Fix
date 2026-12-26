@@ -2,6 +2,9 @@ import { Schema } from "./runtime.js";
 import { registerStatus } from "./status.js";
 import { cardMatcher, memoText, providerInputs } from "./compact.js";
 import { setupToolSdk } from "./tool-sdk.js";
+import { providerReader } from "./provider.js";
+import { storageStatements } from "./storage.js";
+import { setupStream } from "./stream.js";
 
 export const name = "ghost-performance-fix";
 export const Config = Schema.object({
@@ -63,8 +66,11 @@ export function apply(ctx, config) {
       return value;
     },
     cardMatcher, memoText, providerInputs,
+    readProviderLayers: providerReader(ctx),
+    prepareStorageStatement: storageStatements(),
   });
   setupConfigReads(ctx, enabled);
+  setupStream(ctx, enabled);
   ctx.effect(() => setupToolSdk(enabled));
   ctx.inject(["webServer"], host => registerStatus(host, enabled, observed));
 }
