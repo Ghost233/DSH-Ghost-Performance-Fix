@@ -1,4 +1,5 @@
 import { setupHistory } from "./history.js";
+import { setupSearch } from "./search.js";
 import { Schema } from "./runtime.js";
 import { registerStatus } from "./status.js";
 import { cardMatcher, memoText, providerInputs } from "./compact.js";
@@ -19,6 +20,9 @@ export const Config = Schema.object({
   historyOpen: Schema.boolean().default(false).description("会话与历史传输 · 首屏历史智能分页").volatile(),
   historyOlder: Schema.boolean().default(false).description("会话与历史传输 · 历史翻页智能分页").volatile(),
   historyGuard: Schema.boolean().default(false).description("会话与历史传输 · 超大消息断线保护").volatile(),
+  searchLocal: Schema.boolean().default(false).description("会话搜索 · 单会话局部索引").volatile(),
+  searchReuse: Schema.boolean().default(false).description("会话搜索 · 复用活跃会话索引").volatile(),
+  searchYield: Schema.boolean().default(false).description("会话搜索 · 分批处理搜索索引").volatile(),
   compactCards: Schema.boolean().default(false).description("Live Compact · 复用构卡文本与整行索引").volatile(),
   compactRoutes: Schema.boolean().default(false).description("Live Compact · 按需读取 Provider 配置").volatile(),
   compactStorage: Schema.boolean().default(false).description("Live Compact · 按连接复用 SQLite 预编译语句").volatile(),
@@ -77,5 +81,6 @@ export function apply(ctx, config) {
   setupStream(ctx, enabled);
   ctx.effect(() => setupToolSdk(enabled));
   const history = setupHistory(ctx, enabled);
-  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history));
+  const search = setupSearch(ctx, enabled);
+  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history, search));
 }

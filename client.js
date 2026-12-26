@@ -8,12 +8,14 @@ window.__ModuleLoader__.load({
     const groups = [
       { id: "dsh", keys: ["inventory", "configuration", "timeline", "terminal", "gateway", "toolSdk", "streamYield"] },
       { id: "history", keys: ["historyOpen","historyOlder","historyGuard"] },
+      { id: "search", keys: ["searchLocal","searchReuse","searchYield"] },
       { id: "liveCompact", keys: ["compactCards", "compactRoutes", "compactStorage"] },
     ];
     const keys = groups.flatMap(group => group.keys);
     const risks = {
       inventory: "low", configuration: "low", timeline: "low", streamYield: "low", historyOpen: "low", historyOlder: "low", compactCards: "low", compactStorage: "low",
       terminal: "medium", toolSdk: "medium", historyGuard: "medium", compactRoutes: "medium",
+      searchLocal: "medium", searchReuse: "medium", searchYield: "low",
       gateway: "high",
     };
     const badgeColors = {
@@ -44,6 +46,13 @@ window.__ModuleLoader__.load({
       historyOlderInfo: "向上翻页时每页以 4 MiB 为目标，降低单次传输量。查看很早的记录可能需要多翻几页。",
       historyGuard: "超大消息断线保护",
       historyGuardInfo: "拦截接近 100 MiB 上限的消息，保护共享连接。受影响的会话可能停止更新并报错，建议同时开启首屏分页。",
+      search: "DeepSeek Harness · 会话搜索",
+      searchLocal: "单会话局部索引",
+      searchLocalInfo: "搜索会话内事件时只核对目标历史，减少无关读取。首次搜索仍可能加载目标日志，跨会话搜索仍需全局核对。",
+      searchReuse: "复用活跃会话索引",
+      searchReuseInfo: "跳过未变化的会话，普通追加只写新增索引行。历史替换仍会重建该会话索引，可能短暂占用主线程。",
+      searchYield: "分批处理搜索索引",
+      searchYieldInfo: "分批核对历史，让界面请求有机会先执行。搜索可能稍慢，单次日志解析和数据库提交仍可能短暂停顿。",
       compactCards: "加快历史卡片匹配",
       compactCardsInfo: "生成卡片时复用文本和行索引，减少重复扫描。处理长文本时会临时占用更多内存。",
       compactRoutes: "复用模型路由配置",
@@ -101,6 +110,13 @@ window.__ModuleLoader__.load({
       historyOlderInfo: "Target 4 MiB per page to reduce each transfer. Reaching older messages may take more requests.",
       historyGuard: "Isolate oversized messages",
       historyGuardInfo: "Keep messages near the 100 MiB limit off the shared connection. The affected session can stop updating and report an error. Enable initial history paging too.",
+      search: "DeepSeek Harness · Session search",
+      searchLocal: "Index the requested session only",
+      searchLocalInfo: "Limit event search to the requested history. Cold reads may load its log. Cross-session search still checks all sessions.",
+      searchReuse: "Reuse live session indexes",
+      searchReuseInfo: "Skip unchanged sessions and index appended rows where safe. Replacing history still rebuilds that session and may briefly block other work.",
+      searchYield: "Yield during indexing",
+      searchYieldInfo: "Give other requests time between indexing batches. Searches can take longer. Parsing one log or committing a transaction can still pause the Host.",
       compactCards: "Speed up history card matching",
       compactCardsInfo: "Reuse text and line indexes to avoid repeated scans. Long inputs require extra temporary memory.",
       compactRoutes: "Reuse model routing settings",
@@ -200,7 +216,7 @@ window.__ModuleLoader__.load({
           ...groups.map(group => h("section", { key: group.id, "aria-labelledby": ns + group.id,
             style: { margin: "16px 0", border: "1px solid color-mix(in srgb,currentColor 16%,transparent)", borderRadius: 12, overflow: "hidden" } },
             h("div", { style: { ...line, flexWrap: "wrap", padding: "12px 14px", gap: 6,
-              background: group.id === "history" ? "color-mix(in srgb,#8862df 12%,transparent)" : group.id === "dsh" ? "color-mix(in srgb,#4e83ec 12%,transparent)" : "color-mix(in srgb,#13aa88 12%,transparent)" } },
+              background: group.id === "search" ? "color-mix(in srgb,#df9620 14%,transparent)" : group.id === "history" ? "color-mix(in srgb,#8862df 12%,transparent)" : group.id === "dsh" ? "color-mix(in srgb,#4e83ec 12%,transparent)" : "color-mix(in srgb,#13aa88 12%,transparent)" } },
               h("h4", { id: ns + group.id, style: { fontSize: 15, fontWeight: 650, margin: 0 } }, t(group.id)),
               h("span", { style: { fontSize: 12, overflowWrap: "anywhere" } }, versionLabel(group.id))),
             h("div", { style: { padding: "0 14px" } }, ...group.keys.map(row)))),

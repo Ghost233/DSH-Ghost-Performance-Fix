@@ -62,7 +62,7 @@ test("all switches describe risk and impact before enabling, in both locales", (
     const { nodes, switches } = mount(scope, null, locale)();
     const ids = nodes.filter(n => n.props?.id).map(n => n.props.id);
     assert.equal(new Set(ids).size, ids.length);
-    assert.equal(switches.length, 13);
+    assert.equal(switches.length, 16);
     for (const [i, control] of switches.entries()) {
       const [badge, description] = control.describedBy.split(" ");
       const tag = nodes.find(n => n.props?.id === badge);
@@ -72,7 +72,7 @@ test("all switches describe risk and impact before enabling, in both locales", (
       const restart = ["terminal", "gateway"].includes(keys[i]);
       const label = locale === "zh" ? (restart ? "需重启" : "无需重启") : (restart ? "Restart required" : "No restart");
       assert.equal(tag.children[0], label);
-      const medium = ["terminal", "toolSdk", "historyGuard", "compactRoutes"].includes(keys[i]);
+      const medium = ["terminal", "toolSdk", "historyGuard", "compactRoutes", "searchLocal", "searchReuse"].includes(keys[i]);
       const index = keys[i] === "gateway" ? 2 : medium ? 1 : 0;
       const risk = (locale === "zh" ? ["低风险", "中风险", "高风险"] : ["Low risk", "Medium risk", "High risk"])[index];
       assert.equal(tag.props.style.background, ["#daf6ed", "#fff0cb", "#ffe3e8"][index]);
@@ -106,6 +106,7 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
   const first = view();
   assert.match(first().text, /DeepSeek Harness/);
   assert.match(first().text, /会话与历史传输/);
+  assert.match(first().text, /会话搜索/);
   assert.match(first().text, /Live Compact SQLite/);
   assert.match(first().text, /实际版本 0\.4\.0-alpha\.1 · 验证版本 0\.4\.0-alpha\.1/);
   assert.match(first().text, /实际版本 未运行 · 验证版本 10\.3\.8/);

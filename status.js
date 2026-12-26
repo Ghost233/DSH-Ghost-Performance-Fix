@@ -1,10 +1,11 @@
 import { hostVersion as version } from "./runtime.js";
 
 // Display-only compatibility labels. Switches never branch on these versions.
-export const verifiedVersions = { dsh: "0.4.0-alpha.1", history: "0.4.0-alpha.1", liveCompact: "10.3.8" };
+export const verifiedVersions = { dsh: "0.4.0-alpha.1", history: "0.4.0-alpha.1", search: "0.4.0-alpha.1", liveCompact: "10.3.8" };
 export const groups = [
   { id: "dsh", name: "DeepSeek Harness", keys: ["inventory", "configuration", "timeline", "terminal", "gateway", "toolSdk", "streamYield"] },
   { id: "history", name: "DeepSeek Harness · Session history", keys: ["historyOpen","historyOlder","historyGuard"] },
+  { id: "search", name: "DeepSeek Harness · Session search", keys: ["searchLocal","searchReuse","searchYield"] },
   { id: "liveCompact", name: "Live Compact SQLite", keys: ["compactCards", "compactRoutes", "compactStorage"] },
 ];
 
@@ -21,7 +22,7 @@ function packageVersion(ctx, entry) {
   } catch { return null; }
 }
 
-export function readStatus(ctx, enabled, observed = new Map(), history = () => null) {
+export function readStatus(ctx, enabled, observed = new Map(), history = () => null, search = () => null) {
   const entries = [...(ctx.get("loader")?.entries() ?? [])];
   // Loader resolves conditional expressions and inherited disablement on the entry.
   const active = id => entries.find(e => e.options.id === id && e.fiber?.uid && !e.disabled);
@@ -46,18 +47,21 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
     historyOpen: history("historyOpen"),
     historyOlder: history("historyOlder"),
     historyGuard: history("historyGuard"),
+    searchLocal: search("searchLocal"),
+    searchReuse: search("searchReuse"),
+    searchYield: search("searchYield"),
     compactCards: lastRead("compactCards"),
     compactRoutes: lastRead("compactRoutes"),
     compactStorage: lastRead("compactStorage"),
   };
-  const actual = { dsh: version, history: version, liveCompact: compactVersion };
+  const actual = { dsh: version, history: version, search: version, liveCompact: compactVersion };
   return { version, compactRunning: running, compactVersion,
     targets: groups.map(group => ({ ...group, actualVersion: actual[group.id], verifiedVersion: verifiedVersions[group.id],
       ...(group.id === "liveCompact" ? { running } : {}) })),
     flags };
 }
 
-export function registerStatus(ctx, enabled, observed, history) {
+export function registerStatus(ctx, enabled, observed, history, search) {
   return ctx.webServer.register({
     kind: "exact", path: "/api/ghost-performance-fix/status", auth: "required",
     handler(req, res, peer) {
@@ -66,7 +70,7 @@ export function registerStatus(ctx, enabled, observed, history) {
       if (peer?.principal?.kind !== "owner") res.statusCode = 403;
       else if (req.method !== "GET") res.statusCode = 405;
       else {
-        try { return res.end(JSON.stringify(readStatus(ctx, enabled, observed, history))); }
+        try { return res.end(JSON.stringify(readStatus(ctx, enabled, observed, history, search))); }
         catch { res.statusCode = 503; }
       }
       res.end("{}");
