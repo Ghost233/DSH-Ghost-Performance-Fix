@@ -75,6 +75,7 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
   const save = async page => { page().onSave(); await new Promise(resolve => setImmediate(resolve)); };
   const first = view();
   assert.match(first().text, /DeepSeek Harness/);
+  assert.match(first().text, /会话与历史传输/);
   assert.match(first().text, /Live Compact SQLite/);
   assert.match(first().text, /实际版本 0\.4\.0-alpha\.1 · 验证版本 0\.4\.0-alpha\.1/);
   assert.match(first().text, /实际版本 未运行 · 验证版本 10\.3\.8/);

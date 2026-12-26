@@ -44,7 +44,7 @@ test("native Loader mounts the real package and changes flags without service re
   assert.equal(language.describe({redactSecrets:true}).length,2);
 });
 
-test("official SettingsForms sees all ten switches and reuses only synchronous reads", async t => {
+test("official SettingsForms sees all thirteen switches and reuses only synchronous reads", async t => {
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   const dir = dirname(import.meta.dirname);

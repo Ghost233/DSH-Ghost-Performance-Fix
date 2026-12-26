@@ -1,3 +1,4 @@
+import { setupHistory } from "./history.js";
 import { Schema } from "./runtime.js";
 import { registerStatus } from "./status.js";
 import { cardMatcher, memoText, providerInputs } from "./compact.js";
@@ -15,6 +16,9 @@ export const Config = Schema.object({
   gateway: Schema.boolean().default(false).description("网关 · 缩小流式发送积压阈值（重启后生效）").volatile(),
   toolSdk: Schema.boolean().default(false).description("工具 SDK · 相同工具定义复用已校验的 TypeScript 声明").volatile(),
   streamYield: Schema.boolean().default(false).description("流式输出 · 大量连续分片时分批让出事件循环").volatile(),
+  historyOpen: Schema.boolean().default(false).description("会话与历史传输 · 首屏历史智能分页").volatile(),
+  historyOlder: Schema.boolean().default(false).description("会话与历史传输 · 历史翻页智能分页").volatile(),
+  historyGuard: Schema.boolean().default(false).description("会话与历史传输 · 超大消息断线保护").volatile(),
   compactCards: Schema.boolean().default(false).description("Live Compact · 复用构卡文本与整行索引").volatile(),
   compactRoutes: Schema.boolean().default(false).description("Live Compact · 按需读取 Provider 配置").volatile(),
   compactStorage: Schema.boolean().default(false).description("Live Compact · 按连接复用 SQLite 预编译语句").volatile(),
@@ -72,5 +76,6 @@ export function apply(ctx, config) {
   setupConfigReads(ctx, enabled);
   setupStream(ctx, enabled);
   ctx.effect(() => setupToolSdk(enabled));
-  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed));
+  const history = setupHistory(ctx, enabled);
+  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history));
 }

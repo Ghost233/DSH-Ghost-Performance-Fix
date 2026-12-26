@@ -1,14 +1,14 @@
 # DSH Ghost Performance Fix
 
-**这是 Ghost233 维护的个人性能优化项目，与 DeepSeek Harness（DSH）官方无隶属关系。** 目标是减少长会话中的主线程停顿、重复计算和同步文件读取。插件使用 DSH 的组合层和公开服务，不改写 Station 安装目录，也不负责采集 CPU 报告。
+**这是 Ghost233 维护的个人性能优化项目，与 DeepSeek Harness（DSH）官方无隶属关系。** 目标是减少长会话中的主线程停顿、重复计算和同步文件读取。插件使用 DSH 的组合层和服务，部分优化依赖运行时内部方法，不改写 Station 安装目录，也不负责采集 CPU 报告。
 
 ## 开关与支持版本
 
-在 DSH 的「插件 → Ghost 性能优化 → 设置」中勾选需要的项目并保存。**十项默认全部关闭**：保留原有七项，并新增工具 SDK 声明复用、流式分片让出和 Live Compact 预编译复用。取消勾选再保存即可独立关闭。建议每次只改一项，用相近负载检查效果。
+在 DSH 的「插件 → Ghost 性能优化 → 设置」中勾选需要的项目并保存。**十三项默认全部关闭**。1.0.5 新增首屏分页、历史翻页和超限保护。取消勾选再保存即可独立关闭。建议每次只改一项，用相近负载检查效果。
 
-从 1.0.1 起，开关直接显示在「包含的组件」上方。自 1.0.4 起，设置按实际目标分组：**DeepSeek Harness** 与 **Live Compact SQLite**。每组标题显示实际版本与验证版本：实际版本在运行时从宿主或当前运行的组件包读取；验证版本是本包联测使用的版本。**版本仅用于展示和核对，不参与开关、路由或启用判断；实际版本与验证版本不同不会自动关闭任何优化。**
+从 1.0.1 起，开关直接显示在「包含的组件」上方。自 1.0.4 起，设置按实际目标分组：**DeepSeek Harness**、**DeepSeek Harness · 会话与历史传输**（1.0.5 新增）与 **Live Compact SQLite**。每组标题显示实际版本与验证版本：实际版本在运行时从宿主或当前运行的组件包读取；验证版本是本包联测使用的版本。**版本仅用于展示和核对，不参与开关、路由或启用判断；实际版本与验证版本不同不会自动关闭任何优化。**
 
-放弃修改会撤销草稿，恢复默认会清除两个分组的用户覆盖，点击保存才会写入。组件开关控制服务生命周期，日常调优请使用上方表单。运行状态由所有者打开页面或保存时读取，无法确认时显示未知；未运行的 Live Compact 显示「未运行」。
+放弃修改会撤销草稿，恢复默认会清除所有分组的用户覆盖，点击保存才会写入。组件开关控制服务生命周期，日常调优请使用上方表单。运行状态由所有者打开页面或保存时读取，无法确认时显示未知；未运行的 Live Compact 显示「未运行」。
 
 下表列出各项优化首次提供的版本及验证范围。宿主以 DSH 运行时版本为准，Station 应用版本不参与判断。
 
@@ -21,9 +21,22 @@
 | DeepSeek Harness / 网关背压 `gateway` | 1.0.0 | 0.4.0-alpha.1 | dsh-api-gateway 0.4.0-alpha.1 | WebSocket 流发送积压阈值从 1 MiB 降至 256 KiB，较早等待积压消退 | 恢复 1 MiB，开关均需重启 Host |
 | DeepSeek Harness / 工具 SDK 声明 `toolSdk` | 1.0.4 | 0.4.0-alpha.1 | dsh-tool-registry-ptc 0.4.0-alpha.1 | 按当前绑定、名称、描述、输入/输出 Schema、运行格式和隔离模式生成内容指纹；指纹相同才复用上次成功生成的 TypeScript SDK，变化时重新走宿主 `renderSdk` 校验与生成。不缓存失败结果，不改变工具参数校验 | 关闭后直接调用原 `renderSdk`；开关无需重启 |
 | DeepSeek Harness / 流式分片让出 `streamYield` | 1.0.4 | 0.4.0-alpha.1 | dsh-llm 流式事件（LLM 适配器输出） | 大量连续已解码分片按每 16 片且距上次让出满 8 ms 的节奏分批让出事件循环；不修改内容、不缓冲、不拆分单个超大块，保留取消信号处理 | 关闭后直接传递原来源流；开关无需重启 |
+| 会话与历史传输 / 首屏历史智能分页 `historyOpen` | 1.0.5 | 0.4.0-alpha.1 | dsh-api-session-controller 0.4.0-alpha.1 | 首屏目标 4 MiB，保留完整消息组，较早内容可向上加载。 | 下次打开或重新订阅 |
+| 会话与历史传输 / 历史翻页智能分页 `historyOlder` | 1.0.5 | 0.4.0-alpha.1 | dsh-api-session-controller 0.4.0-alpha.1 | 向上翻页时按 4 MiB 目标控制返回量，不改变缺口修复。 | 下次向上翻页 |
+| 会话与历史传输 / 超大消息断线保护 `historyGuard` | 1.0.5 | 0.4.0-alpha.1 | dsh-api-session-controller 0.4.0-alpha.1 | 隔离超限的会话订阅，防止共享连接断开。建议同时开启首屏分页。 | 下次打开或重新订阅 |
 | Live Compact SQLite / 历史构卡 `compactCards` | 1.0.0 | 0.4.0-alpha.1 | Live Compact SQLite（当前验证 10.3.8；历史验证 10.3.5） | 单次选择内复用事件文本与整行索引；同一选择内缓存归一化匹配结果，长文本先用精确整行集合排除缺失行，再做原文边界匹配，保留原文语义与指令保护 | 下一次选择恢复原路径 |
 | Live Compact SQLite / 模型路由 `compactRoutes` | 1.0.0 | 0.4.0-alpha.1 | Live Compact SQLite（当前验证 10.3.8；历史验证 10.3.5） | 按需取值，10.3.8 起可跨请求复用路由字段。每次校验配置文件、组合层和条目变化，重载时失效。无法安全投影时回到原读取路径 | 下一次路由判断恢复原路径 |
 | Live Compact SQLite / 预编译复用 `compactStorage` | 1.0.4 | 0.4.0-alpha.1 | Live Compact SQLite 10.3.8 | 在同一 SQLite 连接内复用固定预编译语句。不减少 fsync，保留锁、事务与崩溃恢复语义，不跨请求保留凭据 | 下一次读取恢复原路径；需 SQLite 侧读取此开关 |
+
+## 会话历史传输（1.0.5）
+
+桌面 WebSocket 中继单条消息上限为 100 MiB。建议同时开启三项。在原生消息窗口内按 JSON 的 UTF-8 字节数选择连续后缀，保留游标、投影、流式基线和消息来源组。4 MiB 是目标值，完整组可更大。上翻只处理带 beforeSeq 和 turnWindow 的请求。不会修改日志、模型上下文、归档或缺口修复请求。
+
+保护开关在会话实时订阅中预留 1 KiB 封装空间。若最小消息组、投影或单个增量仍过大，该订阅返回错误，不丢弃记录或伪造成功。单独启用保护时不会自动缩小窗口。按字节计量需额外序列化，首屏分页不减少磁盘日志大小。
+
+依赖 sessionController.webController.follow 和 historyController.events，接口缺失时对应状态未知。升级后应检查运行状态。不要与独立 session-follow-window 同时挂载。
+
+Session history: opt-in opening and backward pagination target 4 MiB per page. Oversized stream protection fails the affected subscription when an indivisible frame exceeds the relay budget. Stored events are unchanged.
 
 ## 接入条件与限制
 

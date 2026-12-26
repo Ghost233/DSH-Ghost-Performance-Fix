@@ -7,6 +7,7 @@ window.__ModuleLoader__.load({
     const ns = "ghost-performance-fix";
     const groups = [
       { id: "dsh", keys: ["inventory", "configuration", "timeline", "terminal", "gateway", "toolSdk", "streamYield"] },
+      { id: "history", keys: ["historyOpen","historyOlder","historyGuard"] },
       { id: "liveCompact", keys: ["compactCards", "compactRoutes", "compactStorage"] },
     ];
     const keys = groups.flatMap(group => group.keys);
@@ -25,6 +26,13 @@ window.__ModuleLoader__.load({
       toolSdkInfo: "相同工具定义与 Schema 复用已校验的 TypeScript 声明；说明或结构变化时重新生成，参数校验不变。",
       streamYield: "流式分片分批让出",
       streamYieldInfo: "大量连续流式分片时分批让出事件循环，不修改内容，也不拆分单个超大块。",
+      history: "DeepSeek Harness · 会话与历史传输",
+      historyOpen: "首屏历史智能分页",
+      historyOpenInfo: "首屏目标 4 MiB，保留完整消息组，较早内容可向上加载。",
+      historyOlder: "历史翻页智能分页",
+      historyOlderInfo: "向上翻页时按 4 MiB 目标控制返回量，不改变缺口修复。",
+      historyGuard: "超大消息断线保护",
+      historyGuardInfo: "隔离超限的会话订阅，防止共享连接断开。建议同时开启首屏分页。",
       compactCards: "Live Compact 历史卡片",
       compactCardsInfo: "构建卡片时复用文本和整行索引。",
       compactRoutes: "Live Compact 模型路由",
@@ -74,6 +82,13 @@ window.__ModuleLoader__.load({
       toolSdkInfo: "Reuse validated TypeScript declarations while tool definitions and schemas stay identical; regenerate on changes. Argument validation is unchanged.",
       streamYield: "Yield during stream bursts",
       streamYieldInfo: "Yield to the event loop in batches during long bursts of decoded chunks. Content is unchanged and one large chunk is not split.",
+      history: "DeepSeek Harness · Session history",
+      historyOpen: "Opening history window",
+      historyOpenInfo: "Target 4 MiB on open. Keep message groups intact and load older entries on demand.",
+      historyOlder: "Older history pages",
+      historyOlderInfo: "Target 4 MiB on backward scroll without changing gap repair.",
+      historyGuard: "Oversized message protection",
+      historyGuardInfo: "Fail only the oversized session stream. Enable opening pagination alongside this.",
       compactCards: "Live Compact history cards",
       compactCardsInfo: "Reuse text and line indexes when building cards.",
       compactRoutes: "Live Compact model routing",
@@ -128,7 +143,7 @@ window.__ModuleLoader__.load({
       const line = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 };
       const button = { border: "1px solid color-mix(in srgb,currentColor 25%,transparent)", borderRadius: 8, padding: "6px 12px", fontSize: 13 };
       function versionLabel(id) {
-        const target = status?.targets?.find(item => item.id === id) ?? (id === "dsh"
+        const target = status?.targets?.find(item => item.id === id) ?? (id !== "liveCompact"
           ? { actualVersion: status?.version, verifiedVersion: null }
           : { actualVersion: status?.compactVersion, verifiedVersion: null, running: status?.compactRunning });
         const actual = target?.actualVersion ?? (id === "liveCompact" && target?.running === false ? t("notRunning") : t("unknown"));
@@ -162,7 +177,7 @@ window.__ModuleLoader__.load({
           ...groups.map(group => h("section", { key: group.id, "aria-labelledby": ns + group.id,
             style: { margin: "16px 0", border: "1px solid color-mix(in srgb,currentColor 16%,transparent)", borderRadius: 12, overflow: "hidden" } },
             h("div", { style: { ...line, flexWrap: "wrap", padding: "12px 14px", gap: 6,
-              background: group.id === "dsh" ? "color-mix(in srgb,#4e83ec 12%,transparent)" : "color-mix(in srgb,#13aa88 12%,transparent)" } },
+              background: group.id === "history" ? "color-mix(in srgb,#8862df 12%,transparent)" : group.id === "dsh" ? "color-mix(in srgb,#4e83ec 12%,transparent)" : "color-mix(in srgb,#13aa88 12%,transparent)" } },
               h("h4", { id: ns + group.id, style: { fontSize: 15, fontWeight: 650, margin: 0 } }, t(group.id)),
               h("span", { style: { fontSize: 12, overflowWrap: "anywhere" } }, versionLabel(group.id))),
             h("div", { style: { padding: "0 14px" } }, ...group.keys.map(row)))),
