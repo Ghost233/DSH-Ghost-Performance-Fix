@@ -9,7 +9,7 @@ const { Engine, QueryError } = await (async () => {
     return { Engine, QueryError };
   } catch { return {}; }
 })();
-export const memoryKeys = ["memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "memoryStats"];
+export const memoryKeys = ["memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "memoryStats", "memoryBudget"];
 const heap = () => getHeapStatistics().used_heap_size;
 const mib = bytes => Math.round(bytes / 1048576);
 
@@ -18,7 +18,7 @@ const mib = bytes => Math.round(bytes / 1048576);
 function serial(onWait) {
   const context = new AsyncLocalStorage(), waiting = new Set();
   let owner;
-  return (run, signal, cancel) => {
+  const queue = (run, signal, cancel) => {
     if (signal?.aborted) return cancel();
     if (owner && context.getStore() === owner) return run();
     return new Promise((resolve, reject) => {
@@ -42,6 +42,8 @@ function serial(onWait) {
       signal?.addEventListener("abort", abort, { once: true });
     });
   };
+  queue.busy = () => !!owner && context.getStore() !== owner;
+  return queue;
 }
 
 // Lower capacity immediately, but require a five-point drop before growing.
@@ -94,16 +96,29 @@ export function setupMemory(ctx, enabled, usage) {
       for (const hook of hooks.values()) hook.restore();
     }
 
-    async function measure(key, run, cold, signal, cancel) {
+    const miss = Symbol("cache miss");
+    let fastHits = 0;
+    async function measure(key, run, cold, signal, cancel, probe) {
       const enqueue = cold && on("memoryQueue");
-      if (!on("memoryStats")) return enqueue ? queue(run, signal, cancel) : run();
+      const stats = on("memoryStats");
+      let began;
+      const execute = async begin => {
+        if (probe) {
+          try {
+            const result = await probe();
+            if (stats) fastHits++;
+            return result;
+          } catch (error) { if (error !== miss) throw error; began = undefined; }
+        }
+        return enqueue ? queue(begin, signal, cancel) : begin();
+      };
+      if (!stats) return execute(run);
       const row = counters[key] ??= { calls:0, errors:0, maxMs:0, maxWaitMs:0, maxRunMs:0, maxHeapDeltaMiB:0, maxEvents:0 };
       row.calls++;
       const start = performance.now(), before = heap();
-      let began;
-      const begin = () => { began = performance.now(); return run(); };
+      began = probe ? start : undefined;
       try {
-        const value = await (enqueue ? queue(begin, signal, cancel) : begin());
+        const value = await execute(() => { began = performance.now(); return run(); });
         if (value?.source !== "live") row.maxEvents = Math.max(row.maxEvents, value?.events?.length ?? 0);
         return value;
       } catch (error) { row.errors++; throw error; }
@@ -141,13 +156,45 @@ export function setupMemory(ctx, enabled, usage) {
         return measure(key, () => original.apply(receiver, args));
       })) return;
     }
+    // Track only idle age. Never retain history in a second cache or walk event bodies.
+    const idle = new WeakMap();
+    function cachedEvents() {
+      let count = 0;
+      for (const entry of reader.cache.values()) count += entry.events?.length ?? 0;
+      return count;
+    }
+    function trimEvents() {
+      if (!on("memoryBudget")) return;
+      let count = cachedEvents();
+      const now = Date.now();
+      for (const [id, entry] of reader.cache) {
+        if (entry.refs !== 0) { idle.delete(entry); continue; }
+        if (!idle.has(entry)) idle.set(entry, now);
+        if (count <= 50000 || now - idle.get(entry) < 30000 || !Array.isArray(entry.events)) continue;
+        reader.cache.delete(id);
+        count -= entry.events.length;
+        if (on("memoryStats")) evicted++;
+      }
+    }
     if (!hook(reader, "read", original => function(id, options) {
       const read = () => original.call(this, id, options);
-      if (!on("memoryQueue") && !on("memoryStats")) return read();
+      if (!on("memoryQueue") && !on("memoryStats") && !on("memoryBudget")) return read();
       const cancel = () => {
         throw new QueryError("session observation was aborted", "SESSION_QUERY_ABORTED", {cause: options.signal.reason});
       };
-      return measure("observe", read, !reader.ctx.sessions.get(id), options?.signal, cancel);
+      const cold = !reader.ctx.sessions.get(id);
+      const entry = reader.cache.get(id);
+      if (entry) idle.delete(entry);
+      if (!cold || !entry || !on("memoryQueue") || !queue.busy() || typeof reader.loadSource !== "function") {
+        return measure("observe", read, cold, options?.signal, cancel);
+      }
+      // Native read owns stat, identity, revision, projection and lease checks.
+      // Abort the probe before opening a log. On miss retry from stat in FIFO order.
+      const view = new Proxy(this, { get(target, key) {
+        if (key === "loadSource") return () => { throw miss; };
+        return target[key];
+      }});
+      return measure("observe", read, true, options?.signal, cancel, () => original.call(view, id, options));
     })) return;
 
     let failed = false;
@@ -172,6 +219,7 @@ export function setupMemory(ctx, enabled, usage) {
     function trim() {
       try {
         if (disposed || failed || !active("evictPastCapacity") || !reader.cache.size) return;
+        trimEvents();
         if (reader.cache.size > budget()) reader.evictPastCapacity();
       } catch { failed = true; }
     }
@@ -179,11 +227,11 @@ export function setupMemory(ctx, enabled, usage) {
       const reads = methods.every(active), allReads = reads && active("read");
       const cache = !failed && active("evictPastCapacity");
       const flags = { memoryCopy: reads, memoryQueue: allReads, memoryStats: allReads,
-        memoryCache: cache, memoryPressure: cache };
+        memoryBudget: cache, memoryCache: cache, memoryPressure: cache };
       for (const key of memoryKeys) flags[key] = flags[key] ? on(key) : null;
       if (!on("memoryStats")) return {flags};
       const stats = { heapMiB:mib(heap()), limitMiB:mib(limit), cached:reader.cache.size,
-        reused, queued, evicted, counters:structuredClone(counters) };
+        reused, queued, evicted, fastHits, cachedEvents:cachedEvents(), counters:structuredClone(counters) };
       const rows = Object.values(stats.counters);
       for (const field of ["calls", "errors"]) stats[field] = rows.reduce((n,r) => n + r[field], 0);
       for (const field of ["maxMs", "maxWaitMs", "maxRunMs", "maxEvents", "maxHeapDeltaMiB"]) {

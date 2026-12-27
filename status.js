@@ -24,7 +24,7 @@ function packageVersion(ctx, entry) {
   } catch { return null; }
 }
 
-export function readStatus(ctx, enabled, observed = new Map(), history = () => null, search = () => null, memory = () => ({})) {
+export function readStatus(ctx, enabled, observed = new Map(), history = () => null, search = () => null, memory = () => ({}), sdk) {
   const entries = [...(ctx.get("loader")?.entries() ?? [])];
   // Loader resolves conditional expressions and inherited disablement on the entry.
   const active = id => entries.find(e => e.options.id === id && e.fiber?.uid && !e.disabled);
@@ -46,7 +46,7 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
     timeline: active("timeline-experimental") && active("ghost-performance-locale") ? enabled("timeline") : null,
     terminal: threshold("optional-terminal-panel", "probeIntervalMs", 2000, 1000),
     gateway: threshold("typert-gateway", "streamOutboxBytes", 262144, 1048576),
-    toolSdk: active("tool-registry-ptc") ? enabled("toolSdk") : null,
+    toolSdk: (sdk ? sdk.active() : active("tool-registry-ptc")) ? enabled("toolSdk") : null,
     streamYield: active("llm") ? enabled("streamYield") : null,
     historyOpen: history("historyOpen"),
     historyOlder: history("historyOlder"),
@@ -62,10 +62,10 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
   return { version, nativeSearch: !!ctx.get("sessionSearch"), compactRunning: running, compactVersion,
     targets: groups.map(group => ({ ...group, actualVersion: actual[group.id], verifiedVersion: verifiedVersions[group.id],
       ...(group.id === "liveCompact" ? { running } : {}) })),
-    memory: snapshot.stats, flags };
+    sdk: sdk?.stats(), memory: snapshot.stats, flags };
 }
 
-export function registerStatus(ctx, enabled, observed, history, search, memory) {
+export function registerStatus(ctx, enabled, observed, history, search, memory, sdk) {
   return ctx.webServer.register({
     kind: "exact", path: "/api/ghost-performance-fix/status", auth: "required",
     handler(req, res, peer) {
@@ -74,7 +74,7 @@ export function registerStatus(ctx, enabled, observed, history, search, memory) 
       if (peer?.principal?.kind !== "owner") res.statusCode = 403;
       else if (req.method !== "GET") res.statusCode = 405;
       else {
-        try { return res.end(JSON.stringify(readStatus(ctx, enabled, observed, history, search, memory))); }
+        try { return res.end(JSON.stringify(readStatus(ctx, enabled, observed, history, search, memory, sdk))); }
         catch { res.statusCode = 503; }
       }
       res.end("{}");

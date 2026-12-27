@@ -1,49 +1,55 @@
 import { resolveHost } from "./runtime.js";
 
 const { PtcToolRegistry } = await import(resolveHost("dsh-tool-registry-ptc"));
-const DEFAULT_LIMIT = 32;
+const ARRAY = Symbol(), OBJECT = Symbol(), END = Symbol();
 
-// Strictly encode lossless JSON values with explicit type tags. Returning no
-// key (instead of a lossy JSON.stringify) keeps undefined, functions, symbols,
-// accessors, cycles and exotic objects on the original validation/render path.
-function encode(value, seen) {
-  if (value === null) return "null";
-  const type = typeof value;
-  if (type === "string") return "s" + JSON.stringify(value);
-  if (type === "boolean") return value ? "b1" : "b0";
-  if (type === "number") {
-    if (!Number.isFinite(value)) throw new TypeError("non-finite number");
-    return "n" + (Object.is(value, -0) ? "-0" : String(value));
+// Compare a typed sequence against the last successful render. Never build a
+// serialized key on hits. Strings are immutable and compared without escaping.
+function signature(registry, step, previous) {
+  const runtime = registry.options?.runtime ?? registry.ctx?.get?.("ptcRuntime");
+  if (runtime?.language !== "typescript") return;
+  const seen = new Set();
+  let next, index = 0;
+  function emit(token) {
+    if (!next && (!previous || !Object.is(previous[index], token))) {
+      next = previous ? previous.slice(0, index) : [];
+    }
+    if (next) next.push(token);
+    index++;
   }
-  if (type !== "object") throw new TypeError("non-JSON value");
-  if (seen.has(value)) throw new TypeError("circular value");
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) {
-      if (Object.getPrototypeOf(value) !== Array.prototype || Reflect.ownKeys(value).length !== value.length + 1) {
-        throw new TypeError("non-plain array");
-      }
-      let encoded = "[";
-      for (let index = 0; index < value.length; index++) {
-        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-        if (!descriptor || !descriptor.enumerable || !("value" in descriptor)) throw new TypeError("non-data array entry");
-        encoded += encode(descriptor.value, seen) + ",";
-      }
-      return encoded + "]";
+  function visit(value) {
+    if (value === null || typeof value === "string" || typeof value === "boolean" || Number.isFinite(value)) return emit(value);
+    if (typeof value !== "object" || seen.has(value)) throw new TypeError("invalid schema");
+    const array = Array.isArray(value), prototype = Object.getPrototypeOf(value);
+    if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) throw new TypeError("exotic schema");
+    const keys = Reflect.ownKeys(value);
+    if (array && keys.length !== value.length + 1) throw new TypeError("invalid array");
+    seen.add(value);
+    emit(array ? ARRAY : OBJECT);
+    for (let i = 0; i < (array ? value.length : keys.length); i++) {
+      const key = keys[i];
+      if (typeof key !== "string" || (array && key !== String(i))) throw new TypeError("invalid key");
+      const desc = Object.getOwnPropertyDescriptor(value, key);
+      if (!desc?.enumerable || !("value" in desc)) throw new TypeError("non-data property");
+      if (!array) emit(key);
+      visit(desc.value);
     }
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) throw new TypeError("exotic object");
-    let encoded = "{";
-    for (const key of Reflect.ownKeys(value)) {
-      if (typeof key !== "string") throw new TypeError("symbol key");
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (!descriptor || !descriptor.enumerable || !("value" in descriptor)) throw new TypeError("non-data property");
-      encoded += JSON.stringify(key) + ":" + encode(descriptor.value, seen) + ",";
-    }
-    return encoded + "}";
-  } finally {
+    emit(END);
     seen.delete(value);
   }
+  const bindings = registry.bindings(step.agent, step);
+  const format = runtime.programFormat;
+  visit(format === undefined ? "function-body" : format);
+  emit(runtime.sandboxMode !== undefined);
+  for (const def of bindings) {
+    visit(readData(def, "name"));
+    visit(readData(def, "description"));
+    visit(readData(def, "parameters"));
+    emit(readData(def, "deferLoading") === true);
+    visit(readData(readData(def, "output"), "schema"));
+  }
+  emit(END);
+  return next ?? previous;
 }
 
 function readData(object, key) {
@@ -56,67 +62,29 @@ function readData(object, key) {
   return descriptor.value;
 }
 
-// Fingerprint everything renderSdk reads. The runtime language check mirrors
-// requireRuntimeLanguage: unknown or non-TypeScript runtimes fall back to the
-// original method so it retains its exact error/behavior. Any schema,
-// description, binding or runtime change misses the cache, so the unchanged
-// host path validates and renders the current tool set again.
-function sdkKey(registry, toolStep) {
-  const runtime = registry.options?.runtime ?? registry.ctx?.get?.("ptcRuntime");
-  if (!runtime || runtime.language !== "typescript") return undefined;
-  const bindings = registry.bindings(toolStep.agent, toolStep);
-  // Runtime providers expose these as prototype getters; snapshot their
-  // current values once, exactly as renderSdk will read them for this call.
-  const format = runtime.programFormat;
-  const sandboxMode = runtime.sandboxMode;
-  const definitions = bindings.map(definition => {
-    if (!definition || typeof definition !== "object") throw new TypeError("invalid tool definition");
-    const output = readData(definition, "output");
-    if (!output || typeof output !== "object") throw new TypeError("missing output declaration");
-    return [
-      readData(definition, "name"),
-      readData(definition, "description"),
-      readData(definition, "parameters"),
-      readData(definition, "deferLoading") === true,
-      readData(output, "schema"),
-    ];
-  });
-  return encode([format === undefined ? "function-body" : format, sandboxMode !== undefined, definitions], new Set());
-}
-
-// Reuse only successful SDK renders for byte-identical current inputs. Each
-// registry instance owns a bounded LRU cache; unloading restores the original
-// method and drops all per-registry caches. Tool argument validation is
-// untouched, and invalid inputs are never fingerprinted into a cache hit.
 export function setupToolSdk(enabled, options = {}) {
   const target = options.target ?? PtcToolRegistry.prototype;
-  const limit = options.limit ?? DEFAULT_LIMIT;
   const original = target.renderSdk;
-  let caches = new WeakMap();
-
-  function renderSdk(toolStep) {
-    if (!enabled("toolSdk")) return original.call(this, toolStep);
-    let key;
-    try { key = sdkKey(this, toolStep); }
-    catch { return original.call(this, toolStep); }
-    if (key === undefined) return original.call(this, toolStep);
-    let cache = caches.get(this);
-    if (!cache) caches.set(this, cache = new Map());
-    if (cache.has(key)) {
-      const text = cache.get(key);
-      cache.delete(key);
-      cache.set(key, text);
-      return text;
-    }
-    const text = original.call(this, toolStep);
-    cache.set(key, text);
-    if (cache.size > limit) cache.delete(cache.keys().next().value);
+  let caches = new WeakMap(), disposed = false, hits = 0, misses = 0, bypass = 0;
+  function renderSdk(step) {
+    if (disposed || !enabled("toolSdk")) return original.call(this, step);
+    const prior = caches.get(this);
+    let tokens;
+    try { tokens = signature(this, step, prior?.tokens); } catch { /* native validation below */ }
+    if (!tokens) { bypass++; return original.call(this, step); }
+    if (tokens === prior?.tokens) { hits++; return prior.text; }
+    misses++;
+    const text = original.call(this, step);
+    caches.set(this, { tokens, text });
     return text;
   }
-
   target.renderSdk = renderSdk;
-  return () => {
+  function stop() {
+    disposed = true;
     if (target.renderSdk === renderSdk) target.renderSdk = original;
     caches = new WeakMap();
-  };
+  }
+  stop.active = () => !disposed && target.renderSdk === renderSdk;
+  stop.stats = () => ({ hits, misses, bypass });
+  return stop;
 }

@@ -10,7 +10,7 @@ window.__ModuleLoader__.load({
       { id: "history", keys: ["historyOpen","historyOlder","historyGuard"] },
       { id: "search", keys: ["searchLocal","searchReuse","searchYield"] },
       { id: "liveCompact", keys: ["compactCards", "compactRoutes", "compactStorage"] },
-      { id: "memory", keys: ["memoryCopy","memoryQueue","memoryCache","memoryPressure","memoryStats"] },
+      { id: "memory", keys: ["memoryCopy","memoryQueue","memoryCache","memoryPressure","memoryStats","memoryBudget"] },
     ];
     const keys = groups.flatMap(group => group.keys);
     const risks = {
@@ -18,7 +18,7 @@ window.__ModuleLoader__.load({
       terminal: "medium", toolSdk: "medium", historyGuard: "medium", compactRoutes: "medium",
       searchLocal: "medium", searchReuse: "medium", searchYield: "low",
       gateway: "high",
-      memoryCopy: "medium", memoryQueue: "medium", memoryCache: "medium", memoryPressure: "medium", memoryStats: "low",
+      memoryCopy: "medium", memoryQueue: "medium", memoryCache: "medium", memoryPressure: "medium", memoryStats: "low", memoryBudget: "medium",
     };
     const badgeColors = {
       low: { color: "#105c48", background: "#daf6ed" },
@@ -32,13 +32,13 @@ window.__ModuleLoader__.load({
       configuration: "复用同一批设置查询",
       configurationInfo: "同一批查询只合成一次配置，减少重复计算。批内读取共用同一份结果，下一批会重新读取。",
       timeline: "缓存 Timeline 界面语言",
-      timelineInfo: "减少重复读取语言设置。切换语言后，时间线可能延迟最多 1 秒更新。",
+      timelineInfo: "直接读取当前语言，避免合成全部配置。旧环境回退缓存最多 1 秒。",
       terminal: "降低终端进程探测频率",
       terminalInfo: "把前台进程探测间隔从 1 秒延长到 2 秒，降低空闲开销。终端可能稍晚识别命令结束。",
       gateway: "网关发送背压",
       gatewayInfo: "把发送队列的等待阈值从 1 MiB 降至 256 KiB，减少积压，但可能降低吞吐量。启停整个优化插件若触发网关重载，所有客户端都会断开并重连。",
       toolSdk: "复用工具 SDK 声明",
-      toolSdkInfo: "工具定义不变时复用已生成的声明，减少重复计算。每个注册表最多缓存 32 份，占用额外内存，工具参数仍会校验。",
+      toolSdkInfo: "工具定义不变时复用已生成的声明，减少重复计算。每个注册表仅缓存最近一份，占用额外内存，工具参数仍会校验。",
       streamYield: "分批处理流式输出",
       streamYieldInfo: "连续输出时分批让出主线程，减少其他操作等待。文字可能分批出现，单个超大分片仍会造成停顿。",
       history: "DeepSeek Harness · 会话与历史传输",
@@ -65,12 +65,14 @@ window.__ModuleLoader__.load({
       memoryCopy: "复用活跃会话快照",
       memoryCopyInfo: "读取单条事件时仅复制返回窗口，完整导出仍需复制全部返回内容。",
       memoryQueue: "冷会话读取排队",
-      memoryQueueInfo: "串行处理未打开会话的观察、单事件和完整读取，减少并发峰值。完整读取排队时无法取消。",
+      memoryQueueInfo: "缓存命中可先返回，未命中的冷读取依次执行。完整读取排队时无法取消。",
       memoryCache: "按堆占用调整冷缓存",
       memoryCacheInfo: "低压力时最多保留 5 份快照，堆占用达到 50%、65%、75% 后依次降为 3、2、1 份。切换历史可能需要重读。",
       memoryPressure: "高内存时释放空闲快照",
       memoryPressureInfo: "堆占用达到上限的 85% 时释放未使用的冷快照。下次读取可能较慢，不强制垃圾回收。",
       memoryStats: "记录读取开销",
+      memoryBudget: "限制空闲快照事件数", memoryBudgetInfo: "冷缓存超过 5 万条事件时，优先移出空闲至少 30 秒且无人使用的旧快照。再次打开可能需要读盘。",
+      fastHits: "快速返回", cachedEvents: "缓存事件", sdkHits: "命中", sdkMisses: "重建", sdkBypass: "回退",
       memorySample: "打开设置或保存时采样 · 堆用量 / 上限", memoryCount: "次读取", memoryMax: "最长耗时",
       memoryReused: "复用快照", memoryQueued: "排队", memoryEvicted: "移出缓存", memoryCached: "当前缓存",
       memoryWait: "最长等待", memoryRun: "最长执行", memoryErrors: "错误", memoryEvents: "最多返回事件", memoryDelta: "最大堆净增",
@@ -111,13 +113,13 @@ window.__ModuleLoader__.load({
       configuration: "Reuse settings within a batch",
       configurationInfo: "Compose settings once to reduce repeated work. Reads share one snapshot until the next batch.",
       timeline: "Cache the Timeline language",
-      timelineInfo: "Read the language preference less often. A language change can take up to one second to appear.",
+      timelineInfo: "Read the live locale directly. Older environments may cache it for one second.",
       terminal: "Check terminal processes less often",
       terminalInfo: "Check every two seconds instead of every second to reduce idle work. The terminal may detect command completion later.",
       gateway: "Gateway backpressure",
       gatewayInfo: "Lower the queue threshold from 1 MiB to 256 KiB to reduce backlog. Throughput may drop. If toggling the entire plugin reloads the gateway, all clients disconnect and reconnect.",
       toolSdk: "Reuse tool SDK declarations",
-      toolSdkInfo: "Reuse generated declarations for unchanged tools. Each registry retains up to 32 entries in memory. Argument validation stays active.",
+      toolSdkInfo: "Reuse generated declarations for unchanged tools. Each registry retains only its last render. Argument validation stays active.",
       streamYield: "Yield during streaming",
       streamYieldInfo: "Give other work time between bursts of output. Text may arrive in batches and one large chunk can still cause a pause.",
       history: "DeepSeek Harness · Session history",
@@ -144,12 +146,14 @@ window.__ModuleLoader__.load({
       memoryCopy: "Reuse live snapshots",
       memoryCopyInfo: "Copy only the requested event window. Full exports still copy every returned event.",
       memoryQueue: "Queue cold reads",
-      memoryQueueInfo: "Serialize cold observations, event reads and full reads. Queued full reads cannot be cancelled.",
+      memoryQueueInfo: "Verified cache hits can pass queued cold reads. Queued full reads cannot be cancelled.",
       memoryCache: "Adapt cold cache to heap usage",
       memoryCacheInfo: "Keep up to 5 snapshots. At 50%, 65% and 75% heap usage, keep 3, 2 and 1. Switching may require disk reads.",
       memoryPressure: "Release idle snapshots under pressure",
       memoryPressureInfo: "At 85% heap usage, drop unpinned cold snapshots. Reopening can be slower. No forced GC.",
       memoryStats: "Measure read costs",
+      memoryBudget: "Limit idle snapshot events", memoryBudgetInfo: "Above 50,000 cached events, drop old unpinned snapshots idle for 30 seconds or more. Reopening may read from disk.",
+      fastHits: "Fast hits", cachedEvents: "Cached events", sdkHits: "Hits", sdkMisses: "Rebuilt", sdkBypass: "Fallbacks",
       memorySample: "On open or save · Heap used / limit", memoryCount: "reads", memoryMax: "Longest read",
       memoryReused: "Reused", memoryQueued: "Queued", memoryEvicted: "Evicted", memoryCached: "Cached",
       memoryWait: "Max wait", memoryRun: "Max execution", memoryErrors: "Errors", memoryEvents: "Most events returned", memoryDelta: "Max heap increase",
@@ -190,7 +194,8 @@ window.__ModuleLoader__.load({
         line(`${t("memorySample")} ${m.heapMiB} / ${m.limitMiB} MiB`, `${m.calls} ${t("memoryCount")}`, `${t("memoryErrors")} ${m.errors}`),
         line(`${t("memoryMax")} ${m.maxMs} ms`, `${t("memoryWait")} ${m.maxWaitMs} ms`, `${t("memoryRun")} ${m.maxRunMs} ms`),
         line(`${t("memoryDelta")} ${m.maxHeapDeltaMiB} MiB`, `${t("memoryEvents")} ${m.maxEvents}`),
-        line(`${t("memoryReused")} ${m.reused}`, `${t("memoryQueued")} ${m.queued}`, `${t("memoryEvicted")} ${m.evicted}`, `${t("memoryCached")} ${m.cached}`));
+        line(`${t("memoryReused")} ${m.reused}`, `${t("memoryQueued")} ${m.queued}`, `${t("memoryEvicted")} ${m.evicted}`, `${t("memoryCached")} ${m.cached}`),
+        line(`${t("fastHits")} ${m.fastHits ?? 0}`, `${t("cachedEvents")} ${m.cachedEvents ?? 0}`));
     }
 
     function SettingsPage(props) {
@@ -233,6 +238,7 @@ window.__ModuleLoader__.load({
           ? [t(missing ? "missing" : compatible ? "read" : "waiting"), t(effect)]
           : [t(compatible ? "compat" : "unchecked"), t(effect)];
         if (pending) labels.push(t("pending"));
+        if (key === "toolSdk" && status?.sdk && active) labels.push(`${t("sdkHits")} ${status.sdk.hits}`, `${t("sdkMisses")} ${status.sdk.misses}`, `${t("sdkBypass")} ${status.sdk.bypass}`);
         const risk = risks[key];
         const requirement = t(restart ? "restart" : "live");
         const details = t(risk) + " · " + (restart ? t("restartDetail") : requirement);

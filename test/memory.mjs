@@ -206,3 +206,32 @@ test("adaptive cache never increases the host limit, pressure control remains in
   assert.equal(db._observations.cache.size,1);flags.add("memoryPressure");ctx.emit("loader/volatile-update");await tick();
   assert.equal(db._observations.cache.size,0); assert.equal(db._observations.cacheCapacity,2);
 });
+test("a validated cached observation passes a blocked open; stale revisions still queue", async t => {
+  const {db,ctx,store,flags,ready}=fixture(t); const status=await ready();
+  flags.add("memoryQueue");flags.add("memoryStats");
+  const read=id=>db.observeSession(id,{projectionMode:"none"});
+  const calls=[],open=store.open;let release;
+  store.open=async id=>{calls.push(id);if(id==="slow")await new Promise(r=>release=r);return open(id)};
+  (await read("cached"))[Symbol.dispose]();const slow=read("slow");await tick();
+  let hit=false;const cached=read("cached").then(l=>{hit=true;l[Symbol.dispose]();});await tick();
+  const early=hit, p=ctx.get("sessionPersistence"),stat=p.stat;
+  p.stat=async id=>({...await stat(id),revision:"2"});
+  const stale=read("cached");await tick();assert.deepEqual(calls,["cached","slow"]);
+  release();await cached;for(const l of await Promise.all([slow,stale]))l[Symbol.dispose]();
+  assert.equal(early,true);assert.deepEqual(calls,["cached","slow","cached"]);
+  assert.equal(status().stats.fastHits,1);
+});
+test("idle event budget excludes pinned and recently used snapshots, then trims oldest", async t=>{
+  const {db,ctx,flags,store,ready}=fixture(t);const status=await ready();
+  t.mock.timers.enable({apis:["Date"],now:100000});
+  const open=store.open;store.open=async id=>({...await open(id),snapshotEvents:()=>Object.freeze(new Array(30000))});
+  flags.add("memoryBudget");flags.add("memoryStats");
+  const read=id=>db.observeSession(id,{projectionMode:"none"});
+  const pinned=await read("p");(await read("other"))[Symbol.dispose]();(await read("b"))[Symbol.dispose]();
+  const trim=async()=>{ctx.emit("loader/volatile-update");await tick()};await trim();
+  assert.equal(db._observations.cache.size,3);t.mock.timers.tick(31000);
+  (await read("b"))[Symbol.dispose]();await trim();
+  assert.deepEqual([...db._observations.cache.keys()],["p","b"]);
+  pinned[Symbol.dispose](); await trim();assert.equal(db._observations.cache.size,2);
+  t.mock.timers.tick(31000);await trim();assert.equal(status().stats.cachedEvents,30000);
+});

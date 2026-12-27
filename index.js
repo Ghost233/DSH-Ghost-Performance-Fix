@@ -13,7 +13,7 @@ export const name = "ghost-performance-fix";
 export const Config = Schema.object({
   inventory: Schema.boolean().default(false).description("插件清单 · 将语言包读取移入后台线程").volatile(),
   configuration: Schema.boolean().default(false).description("设置配置 · 同一同步调用批次复用配置合成").volatile(),
-  timeline: Schema.boolean().default(false).description("Timeline · 复用界面语言，最长 1 秒").volatile(),
+  timeline: Schema.boolean().default(false).description("Timeline · 复用界面语言，直接读取动态偏好，回退缓存 1 秒").volatile(),
   terminal: Schema.boolean().default(false).description("终端 · 降低前台进程探测频率（重启后生效）").volatile(),
   gateway: Schema.boolean().default(false).description("网关 · 缩小流式发送积压阈值（重启后生效）").volatile(),
   toolSdk: Schema.boolean().default(false).description("工具 SDK · 相同工具定义复用已校验的 TypeScript 声明").volatile(),
@@ -32,6 +32,7 @@ export const Config = Schema.object({
   memoryCache: Schema.boolean().default(false).description("会话内存 · 按堆占用调整冷缓存").volatile(),
   memoryPressure: Schema.boolean().default(false).description("会话内存 · 高内存时释放空闲快照").volatile(),
   memoryStats: Schema.boolean().default(false).description("会话内存 · 记录读取开销").volatile(),
+  memoryBudget: Schema.boolean().default(false).description("会话内存 · 限制空闲快照事件数").volatile(),
 });
 
 // Restrict reuse to the synchronous SettingsForms.describe path. Never cache edits
@@ -85,9 +86,10 @@ export function apply(ctx, config) {
   });
   setupConfigReads(ctx, enabled);
   setupStream(ctx, enabled);
-  ctx.effect(() => setupToolSdk(enabled));
+  const sdk = setupToolSdk(enabled);
+  ctx.effect(() => sdk);
   const history = setupHistory(ctx, enabled);
   const search = setupSearch(ctx, enabled);
   const memory = setupMemory(ctx, enabled);
-  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history, search, memory));
+  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history, search, memory, sdk));
 }

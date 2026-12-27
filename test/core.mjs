@@ -10,11 +10,11 @@ const { interpolate } = await import(resolveHost("cordis-plugin-loader"));
 const patch = loadOverlayPatches("dsh", fileURLToPath(new URL("../cordis.patch.yml", import.meta.url)));
 const ctxFor = t => { const ctx = new Context(); t.after(() => ctx.fiber.dispose()); return ctx; };
 
-test("all 21 native settings are independently switchable, initially off", t => {
+test("all 22 native settings are independently switchable, initially off", t => {
   const ctx = ctxFor(t), config = Config({});
   apply(ctx, config);
   const service = ctx.get("ghostPerformanceFix");
-  assert.equal(Object.keys(config).length, 21);
+  assert.equal(Object.keys(config).length, 22);
   for (const key of ["inventory", "configuration", "timeline", "terminal", "gateway", "compactCards", "compactRoutes"]) {
     assert.ok(Object.keys(config).includes(key));
   }
@@ -78,4 +78,15 @@ test("native layers keep the original terminal and gateway with independent thre
   options.disabled = true; assert.deepEqual(read(),[1000,1048576]);
   assert.equal(row("timeline-experimental").isolate.settings,row("ghost-performance-locale").isolate.settings);
   assert.equal(row("plugin-inventory").disabled,true);
+});
+test("Timeline reads the active locale without describing other namespaces", t => {
+  const ctx=ctxFor(t); apply(ctx,Config({timeline:true}));
+  let preference="zh", reads=0;
+  const entry={options:{id:"locale",name:"@deepseek-ai/dsh-client-locale"},fiber:{uid:1,state:2,effectiveConfig:{preference:{get:()=>preference}}}};
+  ctx.provide("loader",{entries:()=>[entry]});
+  ctx.provide("settings",{describe(){reads++;return [{ns:"locale",value:{preference:"fallback"}}]}});
+  const scope=ctx.isolate("settings");timeline(scope);
+  const value=()=>scope.get("settings").describe({redactSecrets:true})[0].value.preference;
+  assert.equal(value(),"zh"); preference="fr";assert.equal(value(),"fr");assert.equal(reads,0);
+  entry.disabled=true;assert.equal(value(),"fallback");assert.equal(reads,1);
 });

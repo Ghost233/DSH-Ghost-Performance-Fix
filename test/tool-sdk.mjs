@@ -148,3 +148,29 @@ test("tool argument validation remains active with SDK reuse enabled", async () 
     assert.equal(runs, 1);
   } finally { spy.stop(); }
 });
+test("cache compares ordered fields without string encoding and tracks the installed method", () => {
+  const target = registry([definition()]);
+  const stop = setupToolSdk(() => true);
+  try {
+    const expected = render(target);
+    const stringify = JSON.stringify; let calls = 0;
+    try {
+      JSON.stringify = (...args) => { calls++; return stringify(...args); };
+      assert.equal(render(target), expected);
+    } finally { JSON.stringify = stringify; }
+    assert.equal(calls, 0); assert.equal(stop.active(), true);
+    const d = target.bindings()[0]; d.parameters.properties.value.enum = ["a,b", "c"];
+    const prev = render(target); d.parameters.properties.value.enum = ["a", "b,c"];
+    assert.notEqual(render(target), prev);
+  } finally { stop(); }
+  assert.equal(stop.active(), false);
+});
+test("SDK status counts reuse, ordered schema misses and safe fallback", () => {
+  const stop=setupToolSdk(()=>true); const defs=[definition()]; const reg=registry(defs);
+  try {
+    const text=render(reg);assert.equal(render(reg),text);
+    defs[0].parameters={properties:{value:{type:"string"}},type:"object"};render(reg);
+    defs[0].parameters.properties.value.description=undefined;render(reg);
+    assert.deepEqual(stop.stats(),{hits:1,misses:2,bypass:1});
+  } finally {stop();}
+});
