@@ -47,7 +47,7 @@ function mount(scope, status, locale = "zh") {
   } } } });
   return () => {
     const form = page();
-    const walk = n => [n, ...(n.children ?? []).flatMap(walk)];
+    const walk = n => n == null ? [] : [n, ...(n.children ?? []).flatMap(walk)];
     const nodes = walk(form);
     return { ...form.props, nodes, switches: nodes.filter(n => n.type === "switch").map(n => n.props),
       click: label => nodes.find(n => n.type === "button" && n.children[0] === label).props.onClick(),
@@ -62,7 +62,7 @@ test("all switches describe risk and impact before enabling, in both locales", (
     const { nodes, switches } = mount(scope, null, locale)();
     const ids = nodes.filter(n => n.props?.id).map(n => n.props.id);
     assert.equal(new Set(ids).size, ids.length);
-    assert.equal(switches.length, 16);
+    assert.equal(switches.length, 21);
     for (const [i, control] of switches.entries()) {
       const [badge, description] = control.describedBy.split(" ");
       const tag = nodes.find(n => n.props?.id === badge);
@@ -72,7 +72,7 @@ test("all switches describe risk and impact before enabling, in both locales", (
       const restart = ["terminal", "gateway"].includes(keys[i]);
       const label = locale === "zh" ? (restart ? "需重启" : "无需重启") : (restart ? "Restart required" : "No restart");
       assert.equal(tag.children[0], label);
-      const medium = ["terminal", "toolSdk", "historyGuard", "compactRoutes", "searchLocal", "searchReuse"].includes(keys[i]);
+      const medium = ["memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "terminal", "toolSdk", "historyGuard", "compactRoutes", "searchLocal", "searchReuse"].includes(keys[i]);
       const index = keys[i] === "gateway" ? 2 : medium ? 1 : 0;
       const risk = (locale === "zh" ? ["低风险", "中风险", "高风险"] : ["Low risk", "Medium risk", "High risk"])[index];
       assert.equal(tag.props.style.background, ["#daf6ed", "#fff0cb", "#ffe3e8"][index]);
@@ -110,8 +110,9 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
   assert.match(first().text, /Live Compact SQLite/);
   assert.ok(first().text.includes(`实际版本 ${hostVersion} · 验证版本 ${verifiedVersions.dsh}`));
   for (const locale of ["zh", "en"]) {
-    const page = mount(scope, { nativeSearch: true, flags: base, targets }, locale)();
+    const page = mount(scope, { nativeSearch: true, memory: {reused: 1, queued: 0, evicted: 0, heapMiB: 120, limitMiB: 500, counters: {observe: {calls: 2, maxMs: 34}}}, flags: base, targets }, locale)();
     assert.ok(page.text.includes(locale === "zh" ? "由 DSH 管理" : "Managed by DSH"));
+    assert.ok(page.text.includes("120 / 500 MiB") && page.text.includes("34 ms"));
     assert.deepEqual(page.switches.filter(x => x.disabled).map(x => x.label), page.switches.slice(10, 13).map(x => x.label));
   }
   assert.match(first().text, /实际版本 未运行 · 验证版本 10\.3\.8/);

@@ -1,5 +1,6 @@
 import { setupHistory } from "./history.js";
 import { setupSearch } from "./search.js";
+import { setupMemory } from "./memory.js";
 import { Schema } from "./runtime.js";
 import { registerStatus } from "./status.js";
 import { cardMatcher, memoText, providerInputs } from "./compact.js";
@@ -26,6 +27,11 @@ export const Config = Schema.object({
   compactCards: Schema.boolean().default(false).description("Live Compact · 复用构卡文本与整行索引").volatile(),
   compactRoutes: Schema.boolean().default(false).description("Live Compact · 按需读取 Provider 配置").volatile(),
   compactStorage: Schema.boolean().default(false).description("Live Compact · 按连接复用 SQLite 预编译语句").volatile(),
+  memoryCopy: Schema.boolean().default(false).description("会话内存 · 复用活跃会话快照").volatile(),
+  memoryQueue: Schema.boolean().default(false).description("会话内存 · 冷会话读取排队").volatile(),
+  memoryCache: Schema.boolean().default(false).description("会话内存 · 缩小冷会话缓存").volatile(),
+  memoryPressure: Schema.boolean().default(false).description("会话内存 · 高内存时释放空闲快照").volatile(),
+  memoryStats: Schema.boolean().default(false).description("会话内存 · 记录读取开销").volatile(),
 });
 
 // Restrict reuse to the synchronous SettingsForms.describe path. Never cache edits
@@ -82,5 +88,6 @@ export function apply(ctx, config) {
   ctx.effect(() => setupToolSdk(enabled));
   const history = setupHistory(ctx, enabled);
   const search = setupSearch(ctx, enabled);
-  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history, search));
+  const memory = setupMemory(ctx, enabled);
+  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history, search, memory));
 }

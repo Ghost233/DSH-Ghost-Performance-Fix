@@ -1,0 +1,111 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Context, resolveHost } from "../runtime.js";
+import { setupMemory } from "../memory.js";
+const { SqliteSessionQueryEngine } = await import(resolveHost("dsh-session-query-sqlite"));
+const tick = () => new Promise(resolve => setImmediate(resolve));
+function fixture(t, underPressure) {
+  const ctx = new Context(), flags = new Set(), live = new Map();
+  const header = id => ({ version: 4, id, createdAt: 1, cwd: "/sample", isSeeded: false });
+  const events = Object.freeze(Array.from({length: 12}, (_, seq) => Object.freeze({
+    type: "tool/call", seq, time: seq + 1, data: Object.freeze({ name: "test", arguments: "private" + seq }),
+  })));
+  const data = id => ({ header: header(id), inheritedEventCount: 0, seq: events.length,
+    readonlyView() { return this; }, snapshotEvents: () => events, readEvents: async () => events });
+  live.set("a", data("a"));
+  ctx.provide("sessions", { get: id => live.get(id), list: () => [...live.values()] });
+  ctx.provide("sessionProjections", { register: () => () => {} });
+  ctx.provide("sessionPersistence", { identity: Symbol(), stat: async id => ({ header: header(id), revision: "1" }) });
+  const store = { open: async id => data(id) };
+  ctx.provide("sessionData", store);
+  const db = new SqliteSessionQueryEngine(ctx, { path: ":memory:", openAt: "never" });
+  let status;
+  const fiber = ctx.plugin({ name: "memory-test", apply(c) { status = setupMemory(c, k => flags.has(k), underPressure); } });
+  t.after(async () => { await fiber.dispose(); await db.close(); await ctx.fiber.dispose(); });
+  return { db, flags, live, store, ctx, fiber, ready: async () => { await fiber.await(); await tick(); return status; } };
+}
+test("live window preserves validation, identity, detached results and native full reads", async t => {
+  const { db, flags, ready, live, ctx, fiber } = fixture(t);
+  const status = await ready(), query = ctx.get("sessionQuery");
+  const req = { sessionId: "a", seq: 6, before: 2, after: 1 };
+  const expected = await query.readEvent(req), full = await query.readSession("a");
+  let copies = 0; const original = db._corpus.load;
+  db._corpus.load = function(...args) { copies++; return original.apply(this, args); };
+  flags.add("memoryCopy"); flags.add("memoryStats");
+  const hit = await query.readEvent(req);
+  assert.deepEqual(hit, expected); assert.equal(hit.events[2], hit.target);
+  assert.notEqual(hit.target.data, live.get("a").snapshotEvents()[6].data);
+  assert.deepEqual(await query.readSession("a"), full); assert.equal(copies, 0);
+  assert.equal(status().stats.reused, 2);
+  await assert.rejects(query.readEvent({...req, seq: 12}), {code:"SESSION_QUERY_EVENT_NOT_FOUND"});
+  await assert.rejects(query.readEvent({...req, before: -1}), {code:"SESSION_QUERY_INVALID_WINDOW"});
+  await assert.rejects(query.readEvent(req, AbortSignal.abort()), {name:"AbortError"});
+  assert.equal(status().flags.memoryCopy, true);
+  assert.ok(!JSON.stringify(status()).includes("private"));
+  flags.clear(); await query.readEvent(req); assert.equal(copies, 1);
+  await fiber.dispose(); assert.equal(db._readEvent, SqliteSessionQueryEngine.prototype._readEvent);
+});
+test("cold observations queue, cancel promptly and keep pinned leases intact", async t => {
+  const { db, flags, store, ready } = fixture(t); await ready();
+  flags.add("memoryQueue"); flags.add("memoryCache");
+  const open = store.open, calls = []; let release;
+  store.open = async id => { calls.push(id); if (id === "b") await new Promise(r => { release = r; }); return open(id); };
+  const read = (id, signal) => db.observeSession(id, {projectionMode:"none", signal});
+  const first = read("b"); await tick();
+  const ac = new AbortController(), next = read("c", ac.signal), tail = read("d");
+  await tick(); assert.deepEqual(calls, ["b"]); ac.abort();
+  await assert.rejects(next, {code:"SESSION_QUERY_ABORTED"});
+  release(); const b = await first, d = await tail;
+  assert.deepEqual(calls, ["b","d"]); assert.equal(db._observations.cache.size, 2);
+  const retained = b.retain(); b[Symbol.dispose](); d[Symbol.dispose]();
+  assert.equal(db._observations.cache.size, 1); assert.equal(retained.events.length, 12);
+  retained[Symbol.dispose](); flags.clear(); const e = await read("e"); e[Symbol.dispose]();
+  assert.equal(db._observations.cache.size, 2);
+});
+test("pressure only drops idle entries and normal capacity recovers", async t => {
+  let pressure = false;
+  const { db, flags, ready } = fixture(t, () => pressure); const status = await ready();
+  flags.add("memoryPressure"); flags.add("memoryStats");
+  const read = id => db.observeSession(id, { projectionMode: "none" });
+  const b = await read("b"); (await read("c"))[Symbol.dispose]();
+  assert.equal(status().stats.cached, 2);
+  pressure = true; const d = await read("d");
+  assert.deepEqual([...db._observations.cache.keys()], ["b", "d"]);
+  d[Symbol.dispose](); assert.equal(status().stats.cached, 1);
+  b[Symbol.dispose](); assert.equal(status().stats.cached, 0);
+  assert.equal(status().stats.evicted, 3);
+  pressure = false; (await read("e"))[Symbol.dispose]();
+  assert.equal(status().stats.cached, 1); assert.equal(status().stats.counters.observe.calls, 4);
+  flags.clear(); assert.equal(status().stats, undefined);
+});
+test("cold failure releases queue, same revision reuses cache, live reads bypass waiting", async t => {
+  const { db, flags, ready, store } = fixture(t); await ready(); flags.add("memoryQueue");
+  const read = id => db.observeSession(id, { projectionMode: "none" });
+  let rejectOpen, calls = 0; const open = store.open;
+  store.open = id => { calls++; return id === "b" ? new Promise((_,r) => { rejectOpen = r; }) : open(id); };
+  const first = read("b"), second = read("c"), third = read("c"); await tick();
+  assert.equal(calls, 1); const live = await read("a"); assert.equal(live.source, "live"); live[Symbol.dispose]();
+  rejectOpen(new Error("storage")); await assert.rejects(first, {code:"SESSION_QUERY_PERSISTENCE_FAILED"});
+  const leases = await Promise.all([second, third]);
+  assert.equal(calls, 2); for (const lease of leases) lease[Symbol.dispose]();
+});
+test("real SessionStore appends leave the read cut immutable", async t => {
+  const { SessionStore } = await import(resolveHost("dsh-session-store"));
+  const { ArraySessionData, SessionDataService } = await import(resolveHost("dsh-session-data"));
+  const ctx = new Context(); t.after(() => ctx.fiber.dispose());
+  const data = new SessionDataService(ctx), store = new SessionStore(ctx);
+  ctx.provide("sessionProjections", {register: () => () => {}});
+  const db = new SqliteSessionQueryEngine(ctx, { path: ":memory:", openAt: "never" });
+  const header = Object.freeze({ version: 4, id: "a", createdAt: 1, cwd: "/sample", isSeeded: false });
+  const raw = new ArraySessionData({ header, inheritedEventCount: 0, events: [] }, data);
+  const session = store.prepare(raw, { mode: "create" }); const leave = store.enter(session); store.announce(session);
+  const append = text => session.append("user/message", {id:text,role:"user",source:{kind:"user"},content:[{type:"text",text}]}, {surfaceOp:"append"});
+  append("first"); const req = {sessionId:"a",seq:0,after:1};
+  const expected = await db.readEvent(req); const expectedFull = await db.readSession("a");
+  const { apply, Config } = await import("../index.js");
+  const fiber = ctx.plugin({name:"fix",apply,Config},{memoryCopy:true}); await fiber.await(); await tick();
+  const query = ctx.get("sessionQuery"), cut = query.readEvent(req), full = query.readSession("a"); append("later");
+  assert.deepEqual(await cut, expected); assert.deepEqual(await full, expectedFull);
+  assert.equal((await query.readEvent(req)).events.length, 2);
+  await fiber.dispose(); leave(); await db.close();
+});
