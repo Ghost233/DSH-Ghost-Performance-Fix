@@ -11,6 +11,7 @@ window.__ModuleLoader__.load({
       { id: "search", keys: ["searchLocal","searchReuse","searchYield"] },
       { id: "liveCompact", keys: ["compactCards", "compactRoutes", "compactStorage"] },
       { id: "memory", keys: ["memoryCopy","memoryQueue","memoryCache","memoryPressure","memoryStats","memoryBudget"] },
+      { id: "listing", keys: ["listBatch","listParallel","statParallel"] },
     ];
     const keys = groups.flatMap(group => group.keys);
     const risks = {
@@ -19,6 +20,7 @@ window.__ModuleLoader__.load({
       searchLocal: "medium", searchReuse: "medium", searchYield: "low",
       gateway: "high",
       memoryCopy: "medium", memoryQueue: "medium", memoryCache: "medium", memoryPressure: "medium", memoryStats: "low", memoryBudget: "medium",
+      listBatch: "low", listParallel: "medium", statParallel: "medium",
     };
     const badgeColors = {
       low: { color: "#105c48", background: "#daf6ed" },
@@ -72,6 +74,11 @@ window.__ModuleLoader__.load({
       memoryPressureInfo: "堆占用达到上限的 85% 时释放未使用的冷快照。下次读取可能较慢，不强制垃圾回收。",
       memoryStats: "记录读取开销",
       memoryBudget: "限制空闲快照事件数", memoryBudgetInfo: "冷缓存超过 5 万条事件时，优先移出空闲至少 30 秒且无人使用的旧快照。再次打开可能需要读盘。",
+      listing: "DeepSeek Harness · 会话列表与定位",
+      listBatch: "合并同批列表扫描", listBatchInfo: "同时请求列表时只扫描一次目录。扫描开始后新请求独立读取，不跨请求保留结果。",
+      listParallel: "并行读取列表目录", listParallelInfo: "将默认扫描并发从 3 提升至 8。可能增加瞬时磁盘负载，非默认并发保持不变。",
+      statParallel: "并行定位冷会话", statParallelInfo: "查询历史位置时每批最多检查 4 个项目。仍校验重复 ID 和目录格式，可能增加瞬时读盘。",
+      scans: "扫描", joined: "合并请求", lookups: "并行定位", width: "扫描并发",
       fastHits: "快速返回", cachedEvents: "缓存事件", sdkHits: "命中", sdkMisses: "重建", sdkBypass: "回退",
       memorySample: "打开设置或保存时采样 · 堆用量 / 上限", memoryCount: "次读取", memoryMax: "最长耗时",
       memoryReused: "复用快照", memoryQueued: "排队", memoryEvicted: "移出缓存", memoryCached: "当前缓存",
@@ -153,6 +160,11 @@ window.__ModuleLoader__.load({
       memoryPressureInfo: "At 85% heap usage, drop unpinned cold snapshots. Reopening can be slower. No forced GC.",
       memoryStats: "Measure read costs",
       memoryBudget: "Limit idle snapshot events", memoryBudgetInfo: "Above 50,000 cached events, drop old unpinned snapshots idle for 30 seconds or more. Reopening may read from disk.",
+      listing: "DeepSeek Harness · Session discovery",
+      listBatch: "Combine simultaneous scans", listBatchInfo: "Share discovery before a scan starts. Later requests still scan for changes.",
+      listParallel: "Parallelize list reads", listParallelInfo: "Raise default scan concurrency from 3 to 8. Disk activity may rise. Other limits are preserved.",
+      statParallel: "Locate cold sessions in parallel", statParallelInfo: "Check up to four projects at a time for metadata reads. Duplicate and format checks remain. Disk activity may rise.",
+      scans: "Scans", joined: "Combined", lookups: "Parallel lookups", width: "Scan concurrency",
       fastHits: "Fast hits", cachedEvents: "Cached events", sdkHits: "Hits", sdkMisses: "Rebuilt", sdkBypass: "Fallbacks",
       memorySample: "On open or save · Heap used / limit", memoryCount: "reads", memoryMax: "Longest read",
       memoryReused: "Reused", memoryQueued: "Queued", memoryEvicted: "Evicted", memoryCached: "Cached",
@@ -268,6 +280,8 @@ window.__ModuleLoader__.load({
               h("h4", { id: ns + group.id, style: { fontSize: 15, fontWeight: 650, margin: 0 } }, t(group.id)),
               h("span", { style: { fontSize: 12, overflowWrap: "anywhere" } }, versionLabel(group.id))),
             group.id === "memory" && status?.memory?.calls != null ? memorySummary(status.memory, t) : null,
+            group.id === "listing" && status?.listing ? h("div", { style: { padding: "10px 14px 0", fontSize: 13, lineHeight: 1.7 } },
+              `${t("scans")} ${status.listing.scans} · ${t("joined")} ${status.listing.joined} · ${t("lookups")} ${status.listing.lookups} · ${t("width")} ${status.listing.concurrency ?? t("unknown")}`) : null,
             h("div", { style: { padding: "0 14px" } }, ...group.keys.map(row)))),
           h("div", { style: { ...line, flexWrap: "wrap" } },
             h("span", { role: "status" }, t(state.saving ? "saving" : state.dirty ? "dirty" : "saved")),

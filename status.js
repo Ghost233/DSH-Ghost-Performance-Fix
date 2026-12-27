@@ -1,14 +1,16 @@
 import { memoryKeys } from "./memory.js";
+import { listKeys } from "./listing.js";
 import { hostVersion as version } from "./runtime.js";
 
 // Display-only compatibility labels. Switches never branch on these versions.
-export const verifiedVersions = { memory: "0.4.0-rc.1", dsh: "0.4.0-rc.1", history: "0.4.0-rc.1", search: "0.4.0-rc.1", liveCompact: "10.3.8" };
+export const verifiedVersions = { listing: "0.4.0-rc.1", memory: "0.4.0-rc.1", dsh: "0.4.0-rc.1", history: "0.4.0-rc.1", search: "0.4.0-rc.1", liveCompact: "10.3.8" };
 export const groups = [
   { id: "dsh", name: "DeepSeek Harness", keys: ["inventory", "configuration", "timeline", "terminal", "gateway", "toolSdk", "streamYield"] },
   { id: "history", name: "DeepSeek Harness · Session history", keys: ["historyOpen","historyOlder","historyGuard"] },
   { id: "search", name: "DeepSeek Harness · Session search", keys: ["searchLocal","searchReuse","searchYield"] },
   { id: "liveCompact", name: "Live Compact SQLite", keys: ["compactCards", "compactRoutes", "compactStorage"] },
   { id: "memory", name: "DeepSeek Harness · Session memory", keys: memoryKeys },
+  { id: "listing", name: "DeepSeek Harness · Session discovery", keys: listKeys },
 ];
 
 function packageVersion(ctx, entry) {
@@ -24,7 +26,7 @@ function packageVersion(ctx, entry) {
   } catch { return null; }
 }
 
-export function readStatus(ctx, enabled, observed = new Map(), history = () => null, search = () => null, memory = () => ({}), sdk) {
+export function readStatus(ctx, enabled, observed = new Map(), history = () => null, search = () => null, memory = () => ({}), sdk, listing = () => ({})) {
   const entries = [...(ctx.get("loader")?.entries() ?? [])];
   // Loader resolves conditional expressions and inherited disablement on the entry.
   const active = id => entries.find(e => e.options.id === id && e.fiber?.uid && !e.disabled);
@@ -39,8 +41,10 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
     return value === on ? true : value === off ? false : null;
   }
   const snapshot = memory();
+  const discovery = listing();
   const flags = {
     ...Object.fromEntries(memoryKeys.map(k => [k, snapshot.flags?.[k] ?? null])),
+    ...Object.fromEntries(listKeys.map(k => [k, discovery.flags?.[k] ?? null])),
     inventory: active("ghost-performance-inventory") ? enabled("inventory") : null,
     configuration: active("settings") ? enabled("configuration") : null,
     timeline: active("timeline-experimental") && active("ghost-performance-locale") ? enabled("timeline") : null,
@@ -58,14 +62,14 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
     compactRoutes: lastRead("compactRoutes"),
     compactStorage: lastRead("compactStorage"),
   };
-  const actual = { memory: packageVersion(ctx, active("session-query-sqlite")), dsh: version, history: version, search: version, liveCompact: compactVersion };
+  const actual = { listing: packageVersion(ctx, active("session-persistence-jsonl")), memory: packageVersion(ctx, active("session-query-sqlite")), dsh: version, history: version, search: version, liveCompact: compactVersion };
   return { version, nativeSearch: !!ctx.get("sessionSearch"), compactRunning: running, compactVersion,
     targets: groups.map(group => ({ ...group, actualVersion: actual[group.id], verifiedVersion: verifiedVersions[group.id],
       ...(group.id === "liveCompact" ? { running } : {}) })),
-    sdk: sdk?.stats(), memory: snapshot.stats, flags };
+    listing: discovery.stats, sdk: sdk?.stats(), memory: snapshot.stats, flags };
 }
 
-export function registerStatus(ctx, enabled, observed, history, search, memory, sdk) {
+export function registerStatus(ctx, enabled, observed, history, search, memory, sdk, listing) {
   return ctx.webServer.register({
     kind: "exact", path: "/api/ghost-performance-fix/status", auth: "required",
     handler(req, res, peer) {
@@ -74,7 +78,7 @@ export function registerStatus(ctx, enabled, observed, history, search, memory, 
       if (peer?.principal?.kind !== "owner") res.statusCode = 403;
       else if (req.method !== "GET") res.statusCode = 405;
       else {
-        try { return res.end(JSON.stringify(readStatus(ctx, enabled, observed, history, search, memory, sdk))); }
+        try { return res.end(JSON.stringify(readStatus(ctx, enabled, observed, history, search, memory, sdk, listing))); }
         catch { res.statusCode = 503; }
       }
       res.end("{}");

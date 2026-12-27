@@ -1,6 +1,7 @@
 import { setupHistory } from "./history.js";
 import { setupSearch } from "./search.js";
 import { setupMemory } from "./memory.js";
+import { setupListing } from "./listing.js";
 import { Schema } from "./runtime.js";
 import { registerStatus } from "./status.js";
 import { cardMatcher, memoText, providerInputs } from "./compact.js";
@@ -33,6 +34,9 @@ export const Config = Schema.object({
   memoryPressure: Schema.boolean().default(false).description("会话内存 · 高内存时释放空闲快照").volatile(),
   memoryStats: Schema.boolean().default(false).description("会话内存 · 记录读取开销").volatile(),
   memoryBudget: Schema.boolean().default(false).description("会话内存 · 限制空闲快照事件数").volatile(),
+  listBatch: Schema.boolean().default(false).description("会话列表 · 合并同批列表扫描").volatile(),
+  listParallel: Schema.boolean().default(false).description("会话列表 · 并行读取列表目录").volatile(),
+  statParallel: Schema.boolean().default(false).description("会话列表 · 并行定位冷会话").volatile(),
 });
 
 // Restrict reuse to the synchronous SettingsForms.describe path. Never cache edits
@@ -91,5 +95,6 @@ export function apply(ctx, config) {
   const history = setupHistory(ctx, enabled);
   const search = setupSearch(ctx, enabled);
   const memory = setupMemory(ctx, enabled);
-  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history, search, memory, sdk));
+  const listing = setupListing(ctx, enabled);
+  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history, search, memory, sdk, listing));
 }
