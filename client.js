@@ -65,14 +65,15 @@ window.__ModuleLoader__.load({
       memoryCopy: "复用活跃会话快照",
       memoryCopyInfo: "读取单条事件时仅复制返回窗口，完整导出仍需复制全部返回内容。",
       memoryQueue: "冷会话读取排队",
-      memoryQueueInfo: "串行处理未打开会话的观察、单事件和完整读取，减少并发峰值。后续请求可能等待。",
-      memoryCache: "缩小冷会话缓存",
-      memoryCacheInfo: "将历史快照缓存容量降到一份，仍在使用的快照会保留。来回切换可能重复读盘。",
+      memoryQueueInfo: "串行处理未打开会话的观察、单事件和完整读取，减少并发峰值。完整读取排队时无法取消。",
+      memoryCache: "按堆占用调整冷缓存",
+      memoryCacheInfo: "低压力时最多保留 5 份快照，堆占用达到 50%、65%、75% 后依次降为 3、2、1 份。切换历史可能需要重读。",
       memoryPressure: "高内存时释放空闲快照",
-      memoryPressureInfo: "堆占用达到上限的 70% 时释放未使用的冷快照。下次读取可能较慢，不强制垃圾回收。",
+      memoryPressureInfo: "堆占用达到上限的 85% 时释放未使用的冷快照。下次读取可能较慢，不强制垃圾回收。",
       memoryStats: "记录读取开销",
       memorySample: "打开设置或保存时采样 · 堆用量 / 上限", memoryCount: "次读取", memoryMax: "最长耗时",
-      memoryReused: "复用快照", memoryQueued: "排队", memoryEvicted: "移出缓存",
+      memoryReused: "复用快照", memoryQueued: "排队", memoryEvicted: "移出缓存", memoryCached: "当前缓存",
+      memoryWait: "最长等待", memoryRun: "最长执行", memoryErrors: "错误", memoryEvents: "最多返回事件", memoryDelta: "最大堆净增",
       memoryStatsInfo: "统计读取次数、最长耗时和进程堆变化，不记录正文。并发活动也会影响读数。",
       dsh: "DeepSeek Harness",
       liveCompact: "Live Compact SQLite",
@@ -143,14 +144,15 @@ window.__ModuleLoader__.load({
       memoryCopy: "Reuse live snapshots",
       memoryCopyInfo: "Copy only the requested event window. Full exports still copy every returned event.",
       memoryQueue: "Queue cold reads",
-      memoryQueueInfo: "Serialize cold observations, event reads and full reads. Other requests may wait.",
-      memoryCache: "Limit cold cache",
-      memoryCacheInfo: "Reduce capacity to one snapshot while protecting pinned entries. Switching may repeat disk reads.",
+      memoryQueueInfo: "Serialize cold observations, event reads and full reads. Queued full reads cannot be cancelled.",
+      memoryCache: "Adapt cold cache to heap usage",
+      memoryCacheInfo: "Keep up to 5 snapshots. At 50%, 65% and 75% heap usage, keep 3, 2 and 1. Switching may require disk reads.",
       memoryPressure: "Release idle snapshots under pressure",
-      memoryPressureInfo: "At 70% heap usage, drop unpinned cold snapshots. Reopening can be slower. No forced GC.",
+      memoryPressureInfo: "At 85% heap usage, drop unpinned cold snapshots. Reopening can be slower. No forced GC.",
       memoryStats: "Measure read costs",
       memorySample: "On open or save · Heap used / limit", memoryCount: "reads", memoryMax: "Longest read",
-      memoryReused: "Reused", memoryQueued: "Queued", memoryEvicted: "Evicted",
+      memoryReused: "Reused", memoryQueued: "Queued", memoryEvicted: "Evicted", memoryCached: "Cached",
+      memoryWait: "Max wait", memoryRun: "Max execution", memoryErrors: "Errors", memoryEvents: "Most events returned", memoryDelta: "Max heap increase",
       memoryStatsInfo: "Track counts, maximum latency and process heap changes without content. Concurrent work affects these figures.",
       dsh: "DeepSeek Harness",
       liveCompact: "Live Compact SQLite",
@@ -181,6 +183,15 @@ window.__ModuleLoader__.load({
       read: "Read by Live Compact",
       no: "Inactive",
     };
+
+    function memorySummary(m, t) {
+      const line = (...items) => h("div", null, items.join(" · "));
+      return h("div", { style: { padding: "10px 14px 0", fontSize: 13, lineHeight: 1.7 } },
+        line(`${t("memorySample")} ${m.heapMiB} / ${m.limitMiB} MiB`, `${m.calls} ${t("memoryCount")}`, `${t("memoryErrors")} ${m.errors}`),
+        line(`${t("memoryMax")} ${m.maxMs} ms`, `${t("memoryWait")} ${m.maxWaitMs} ms`, `${t("memoryRun")} ${m.maxRunMs} ms`),
+        line(`${t("memoryDelta")} ${m.maxHeapDeltaMiB} MiB`, `${t("memoryEvents")} ${m.maxEvents}`),
+        line(`${t("memoryReused")} ${m.reused}`, `${t("memoryQueued")} ${m.queued}`, `${t("memoryEvicted")} ${m.evicted}`, `${t("memoryCached")} ${m.cached}`));
+    }
 
     function SettingsPage(props) {
       const { t } = props;
@@ -250,9 +261,7 @@ window.__ModuleLoader__.load({
               background: group.id === "search" ? "color-mix(in srgb,#df9620 14%,transparent)" : group.id === "history" ? "color-mix(in srgb,#8862df 12%,transparent)" : group.id === "dsh" ? "color-mix(in srgb,#4e83ec 12%,transparent)" : "color-mix(in srgb,#13aa88 12%,transparent)" } },
               h("h4", { id: ns + group.id, style: { fontSize: 15, fontWeight: 650, margin: 0 } }, t(group.id)),
               h("span", { style: { fontSize: 12, overflowWrap: "anywhere" } }, versionLabel(group.id))),
-            group.id === "memory" && status?.memory ? h("div", { style: { padding: "10px 14px 0", fontSize: 13 } },
-              `${t("memorySample")} ${status.memory.heapMiB} / ${status.memory.limitMiB} MiB · ${Object.values(status.memory.counters).reduce((n, r) => n + r.calls, 0)} ${t("memoryCount")} · ${t("memoryMax")} ${Math.max(0, ...Object.values(status.memory.counters).map(r => r.maxMs))} ms`,
-              h("div", { style: { marginTop: 5 } }, `${t("memoryReused")} ${status.memory.reused} · ${t("memoryQueued")} ${status.memory.queued} · ${t("memoryEvicted")} ${status.memory.evicted}`)) : null,
+            group.id === "memory" && status?.memory?.calls != null ? memorySummary(status.memory, t) : null,
             h("div", { style: { padding: "0 14px" } }, ...group.keys.map(row)))),
           h("div", { style: { ...line, flexWrap: "wrap" } },
             h("span", { role: "status" }, t(state.saving ? "saving" : state.dirty ? "dirty" : "saved")),

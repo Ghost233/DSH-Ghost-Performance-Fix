@@ -110,9 +110,9 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
   assert.match(first().text, /Live Compact SQLite/);
   assert.ok(first().text.includes(`实际版本 ${hostVersion} · 验证版本 ${verifiedVersions.dsh}`));
   for (const locale of ["zh", "en"]) {
-    const page = mount(scope, { nativeSearch: true, memory: {reused: 1, queued: 0, evicted: 0, heapMiB: 120, limitMiB: 500, counters: {observe: {calls: 2, maxMs: 34}}}, flags: base, targets }, locale)();
+    const page = mount(scope, { nativeSearch: true, memory: {reused: 1, queued: 0, evicted: 0, heapMiB: 120, limitMiB: 500, calls: 2, maxMs: 34, maxWaitMs: 21, maxRunMs: 13, cached: 2, errors: 1, maxEvents: 3, maxHeapDeltaMiB: 19}, flags: base, targets }, locale)();
     assert.ok(page.text.includes(locale === "zh" ? "由 DSH 管理" : "Managed by DSH"));
-    assert.ok(page.text.includes("120 / 500 MiB") && page.text.includes("34 ms"));
+    assert.ok(page.text.includes("120 / 500 MiB") && page.text.includes("34 ms") && page.text.includes("21 ms") && page.text.includes("19 MiB") && !page.text.includes("undefined"));
     assert.deepEqual(page.switches.filter(x => x.disabled).map(x => x.label), page.switches.slice(10, 13).map(x => x.label));
   }
   assert.match(first().text, /实际版本 未运行 · 验证版本 10\.3\.8/);

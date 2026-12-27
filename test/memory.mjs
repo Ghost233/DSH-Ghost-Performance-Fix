@@ -4,7 +4,7 @@ import { Context, resolveHost } from "../runtime.js";
 import { setupMemory } from "../memory.js";
 const { SqliteSessionQueryEngine } = await import(resolveHost("dsh-session-query-sqlite"));
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function fixture(t, underPressure) {
+function fixture(t, usage) {
   const ctx = new Context(), flags = new Set(), live = new Map();
   const header = id => ({ version: 4, id, createdAt: 1, cwd: "/sample", isSeeded: false });
   const events = Object.freeze(Array.from({length: 12}, (_, seq) => Object.freeze({
@@ -20,7 +20,7 @@ function fixture(t, underPressure) {
   ctx.provide("sessionData", store);
   const db = new SqliteSessionQueryEngine(ctx, { path: ":memory:", openAt: "never" });
   let status;
-  const fiber = ctx.plugin({ name: "memory-test", apply(c) { status = setupMemory(c, k => flags.has(k), underPressure); } });
+  const fiber = ctx.plugin({ name: "memory-test", apply(c) { status = setupMemory(c, k => flags.has(k), usage); } });
   t.after(async () => { await fiber.dispose(); await db.close(); await ctx.fiber.dispose(); });
   return { db, flags, live, store, ctx, fiber, ready: async () => { await fiber.await(); await tick(); return status; } };
 }
@@ -46,7 +46,7 @@ test("live window preserves validation, identity, detached results and native fu
   await fiber.dispose(); assert.equal(db._readEvent, SqliteSessionQueryEngine.prototype._readEvent);
 });
 test("cold observations queue, cancel promptly and keep pinned leases intact", async t => {
-  const { db, flags, store, ready } = fixture(t); await ready();
+  const { db, flags, store, ready } = fixture(t, () => .76); await ready();
   flags.add("memoryQueue"); flags.add("memoryCache");
   const open = store.open, calls = []; let release;
   store.open = async id => { calls.push(id); if (id === "b") await new Promise(r => { release = r; }); return open(id); };
@@ -64,7 +64,7 @@ test("cold observations queue, cancel promptly and keep pinned leases intact", a
 });
 test("pressure only drops idle entries and normal capacity recovers", async t => {
   let pressure = false;
-  const { db, flags, ready } = fixture(t, () => pressure); const status = await ready();
+  const { db, flags, ready } = fixture(t, () => pressure ? .90 : .30); const status = await ready();
   flags.add("memoryPressure"); flags.add("memoryStats");
   const read = id => db.observeSession(id, { projectionMode: "none" });
   const b = await read("b"); (await read("c"))[Symbol.dispose]();
@@ -108,4 +108,101 @@ test("real SessionStore appends leave the read cut immutable", async t => {
   assert.deepEqual(await cut, expected); assert.deepEqual(await full, expectedFull);
   assert.equal((await query.readEvent(req)).events.length, 2);
   await fiber.dispose(); leave(); await db.close();
+});
+test("query engine owns session identity, not the installing scope", async t => {
+  const {ctx, db, fiber, ready} = fixture(t); await ready(); await fiber.dispose();
+  const expected = await db.readSession("a"), child = ctx.isolate("sessions");
+  child.provide("sessions", { get() { throw new Error("foreign session registry"); } });
+  const fix = child.plugin({name:"isolated",apply(c){ setupMemory(c, () => true); }});
+  await fix.await(); await tick();
+  assert.deepEqual(await db.readSession("a"), expected);
+  assert.deepEqual((await db.readEvent({sessionId:"a", seq:0})).target, expected.events[0]);
+  (await db.observeSession("a", {projectionMode:"none"}))[Symbol.dispose]();
+  await fix.dispose();
+});
+
+test("a later wrapper cannot keep memory optimizations alive after disposal", async t => {
+  const {db, flags, live, fiber, ready} = fixture(t); const status = await ready(); flags.add("memoryCopy");
+  const wrapped = db._readEvent; db._readEvent = function(...args) { return wrapped.apply(this,args); };
+  const state = status().flags; await fiber.dispose();
+  live.get("a").readEvents = async () => { throw new Error("disposed hook called"); };
+  assert.equal((await db.readEvent({sessionId:"a",seq:1})).target.seq,1);
+  assert.equal(state.memoryCopy,null); assert.equal(state.memoryCache,false);
+});
+
+test("read-only method prevents partial installation", async t => {
+  const {db,ctx,fiber,ready} = fixture(t); await ready(); await fiber.dispose();
+  const reader = db._observations; Object.defineProperty(reader,"read",{value:reader.read,writable:false});
+  let state; const fix = ctx.plugin({name:"guard",apply(c){state=setupMemory(c,()=>true);}});
+  await fix.await(); await tick(); await fix.dispose();
+  assert.equal(db._readEvent, SqliteSessionQueryEngine.prototype._readEvent);
+  assert.equal(Object.hasOwn(db,"readSession"),false); assert.equal(state().flags.memoryCopy,null);
+});
+
+test("nested reads finish before unrelated queued work", async t => {
+  const {db, flags, store, ready} = fixture(t); await ready(); flags.add("memoryQueue");
+  const open=store.open, calls=[];
+  const read=id=>db.observeSession(id,{projectionMode:"none",signal:AbortSignal.timeout(1500)});
+  store.open=async id=>{calls.push(id); if(id==="b") (await read("c"))[Symbol.dispose](); return open(id);};
+  const leases = await Promise.all([read("b"),read("d")]);
+  leases.forEach(l=>l[Symbol.dispose]()); assert.deepEqual(calls,["b","c","d"]);
+});
+
+test("adaptive cache avoids alternating misses, cools down with hysteresis and respects native leases", async t => {
+  let ratio=0.42; const {db,flags,store,ready}=fixture(t,()=>ratio); const status=await ready();
+  flags.add("memoryCache"); flags.add("memoryPressure"); flags.add("memoryStats"); flags.add("memoryQueue");
+  let opens=0; const open=store.open; store.open=id=>{opens++;return open(id);};
+  const read=async id=>(await db.observeSession(id,{projectionMode:"none"}))[Symbol.dispose]();
+  for(let i=0;i<12;i++) await read(i%2?"b":"c"); assert.equal(opens,2);
+  for (const [usage, expected] of [[.49,5],[.50,3],[.65,2],[.75,1],[.85,0],[.83,0],[.78,1],[.69,2],[.59,3],[.44,5]]) {
+    ratio=usage; for(const id of "bcdef") await read(id); assert.equal(status().stats.cached,expected, String(usage));
+  }
+});
+test("window cancellation never starts queued I/O and stats include waiting for observations", async t => {
+  const {db,flags,store,ready}=fixture(t); const status=await ready();
+  flags.add("memoryQueue"); const open=store.open; let release;
+  store.open=async id=>{if(id==="b") await new Promise(r=>release=r); return open(id);};
+  const read=id=>db.observeSession(id,{projectionMode:"none"});
+  const pending=read("b"); await tick(); flags.add("memoryStats");
+  const next=read("c"), ac=new AbortController(); let io=0;
+  db._corpus.load=()=>{io++; throw new Error("unexpected I/O");};
+  const window=db.readEvent({sessionId:"x",seq:0},ac.signal); ac.abort();
+  await assert.rejects(window,{name:"AbortError"}); assert.equal(io,0);
+  await new Promise(r=>setTimeout(r,20)); release();
+  (await pending)[Symbol.dispose](); (await next)[Symbol.dispose]();
+  const stats=status().stats; assert.equal(stats.errors,1); assert.equal(stats.queued,2);
+  assert.ok(stats.counters.observe.maxWaitMs >= 10);
+  assert.ok(stats.counters.observe.maxMs >= stats.counters.observe.maxWaitMs);
+  stats.counters.observe.calls=999; assert.equal(status().stats.counters.observe.calls,1);
+});
+
+test("failure of pressure sampling leaves native reads working and reports unknown", async t => {
+  const {db, flags, ready}=fixture(t,()=>{throw new Error("unavailable")}); const status=await ready();
+  flags.add("memoryPressure"); flags.add("memoryCopy");
+  (await db.observeSession("x",{projectionMode:"none"}))[Symbol.dispose]();
+  assert.equal(status().flags.memoryPressure,null); assert.equal(status().flags.memoryCopy,true);
+  assert.equal(db._observations.cache.size,1);
+});
+
+test("a later installation failure rolls back earlier methods", async t => {
+  const {db,ctx,fiber,ready}=fixture(t); await ready(); await fiber.dispose();
+  const original = db._observations;
+  db._observations=new Proxy(original,{defineProperty(target,k,d){
+    if(k==="evictPastCapacity") throw new Error("conflict");
+    return Reflect.defineProperty(target,k,d);
+  }});
+  let status;const fix=ctx.plugin({name:"rollback",apply(c){status=setupMemory(c,()=>true);}});
+  await fix.await(); await tick();
+  assert.equal(status().flags.memoryCopy,null);
+  for(const key of ["_readEvent","readSession"])assert.equal(Object.hasOwn(db,key),false);
+  assert.equal(Object.hasOwn(original,"read"),false); await fix.dispose();
+});
+
+test("adaptive cache never increases the host limit, pressure control remains independent",async t=>{
+  let ratio=.1;const {db,flags,ctx,ready}=fixture(t,()=>ratio);await ready();
+  db._observations.cacheCapacity=2;flags.add("memoryCache");
+  for(const id of "bcde")(await db.observeSession(id,{projectionMode:"none"}))[Symbol.dispose]();
+  assert.equal(db._observations.cache.size,2);ratio=.91;ctx.emit("loader/volatile-update");await tick();
+  assert.equal(db._observations.cache.size,1);flags.add("memoryPressure");ctx.emit("loader/volatile-update");await tick();
+  assert.equal(db._observations.cache.size,0); assert.equal(db._observations.cacheCapacity,2);
 });

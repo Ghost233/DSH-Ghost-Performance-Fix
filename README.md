@@ -40,21 +40,23 @@ When DSH provides sessionSearch, it manages search indexing. Legacy preferences 
 | Live Compact SQLite / 预编译复用 `compactStorage` | 1.0.4 | 0.4.0-rc.1 | Live Compact SQLite 10.3.8 | 在同一 SQLite 连接内复用固定预编译语句。不减少 fsync，保留锁、事务与崩溃恢复语义，不跨请求保留凭据 | 下一次读取恢复原路径；需 SQLite 侧读取此开关 |
 | 会话内存 / 复用活跃会话快照 `memoryCopy` | 1.1.1 | 0.4.0-rc.1 | dsh-session-query-sqlite 0.4.0-rc.1 | 读取单条事件时仅复制返回窗口，完整导出仍需复制全部返回内容。 | 无需重启 |
 | 会话内存 / 冷会话读取排队 `memoryQueue` | 1.1.1 | 0.4.0-rc.1 | dsh-session-query-sqlite 0.4.0-rc.1 | 串行处理未打开会话的观察、单事件和完整读取，减少并发峰值。后续请求可能等待。 | 无需重启 |
-| 会话内存 / 缩小冷会话缓存 `memoryCache` | 1.1.1 | 0.4.0-rc.1 | dsh-session-query-sqlite 0.4.0-rc.1 | 将历史快照缓存容量降到一份，仍在使用的快照会保留。来回切换可能重复读盘。 | 无需重启 |
-| 会话内存 / 高内存时释放空闲快照 `memoryPressure` | 1.1.1 | 0.4.0-rc.1 | dsh-session-query-sqlite 0.4.0-rc.1 | 堆占用达到上限的 70% 时释放未使用的冷快照。下次读取可能较慢，不强制垃圾回收。 | 无需重启 |
+| 会话内存 / 按堆占用调整冷缓存 `memoryCache` | 1.1.1 | 0.4.0-rc.1 | dsh-session-query-sqlite 0.4.0-rc.1 | 低压力时最多保留 5 份快照，堆占用达到 50%、65%、75% 后依次降为 3、2、1 份。切换历史可能需要重读。 | 无需重启 |
+| 会话内存 / 高内存时释放空闲快照 `memoryPressure` | 1.1.1 | 0.4.0-rc.1 | dsh-session-query-sqlite 0.4.0-rc.1 | 堆占用达到上限的 85% 时释放未使用的冷快照。下次读取可能较慢，不强制垃圾回收。 | 无需重启 |
 | 会话内存 / 记录读取开销 `memoryStats` | 1.1.1 | 0.4.0-rc.1 | dsh-session-query-sqlite 0.4.0-rc.1 | 统计读取次数、最长耗时和进程堆变化，不记录正文。并发活动也会影响读数。 | 无需重启 |
 
-## 会话内存（1.1.1）
+## 会话内存（1.1.1 引入，1.1.2 更新）
 
 仅在默认 SQLite 查询服务上启用，依赖 DSH 0.4.0-rc.1 的内部方法和不可变事件契约。默认全部关闭，不按版本号切换。服务不可识别时保留宿主实现。
 
+- 1.1.2 使用查询引擎自己的会话来源，保留调用时的事件切面。方法挂载失败会撤销本次安装的包装，卸载后被其他组件保留的旧包装只转发原方法。
 - 活跃会话的 readEvent 和 readSession 在单次调用内借用只读快照。宿主仍执行窗口和日志校验、返回值复制。完整导出仍需一份完整副本。冷日志、追踪、全文搜索、列表和导出后的序列化开销不在此优化范围内。
-- 冷会话的 observeSession、readEvent 和 readSession 共用一个队列，先排队再核对持久化版本。等候期间可以取消。长时间读盘会延迟其他冷读取，已开始的操作不会因关闭开关而中断。
-- 缓存容量和压力开关彼此独立。每次原生淘汰及每 5 秒检查一次。容量开关将上限设为一份，压力开关仅在 V8 堆用量达到上限 70% 时将其收紧到零。宿主仍跳过正在使用或即将交给调用方的快照。释放引用后由 V8 自行回收。关闭后恢复原生容量，已移出的缓存按需重建。
-- 读取统计仅存进程内，记录快照复用、排队与缓存移出次数，按方法累计调用数、错误数、最大事件数（不展开活跃观察）、最大耗时和最大堆净增量。关闭后停止统计并隐藏数据，卸载后清空。打开设置或保存时获取快照。进程堆变化包含并发请求和 GC 的影响，不能用作单次分配或泄漏的证明。
+- 冷会话的 observeSession、readEvent 和 readSession 共用一个队列，先排队再核对持久化版本。同一调用链嵌套的冷读取可在外层完成前执行，其他请求按顺序等待。observeSession 和 readEvent 支持等待期间取消。宿主 readSession 仅接收会话 ID，无法取消。长时间读盘会延迟其他冷读取，已开始的操作不会因关闭开关而中断。
+- 缓存容量和压力开关彼此独立。自适应容量从最多 5 份起，达到 V8 堆上限的 50%、65%、75% 时分别缩到 3、2、1 份，不超过宿主原配置。压力开关在 85% 时释放所有未使用的冷快照。回落到相应阈值以下超过 5 个百分点后逐档放宽，避免频繁重读。只开压力开关时，低压力下按宿主配置缓存。
+- 原生淘汰、配置更新及每 5 秒检查一次。仍由宿主跳过在用或即将交付的快照。采样异常时停止主动收缩并显示状态未知。释放引用后由 V8 自行回收。关闭后恢复原生容量，移出的缓存按需重建。
+- 读取统计仅存进程内，记录快照复用、排队与缓存移出次数，按方法累计调用数、错误数、最大事件数（不展开活跃观察）、最长总耗时（含等待）、最长排队、最长执行和最大堆净增量，各最大值可能来自不同调用。关闭后停止统计并隐藏数据，卸载后清空。打开设置或保存时获取快照。进程堆变化包含并发请求和 GC 的影响，不能用作单次分配或泄漏的证明。
 - 不释放活跃会话，不修改历史、归档、访问控制、搜索库或 V8 参数。无法保证杜绝内存耗尽。
 
-Live reads reuse immutable snapshots. Cold reads can queue, and unpinned snapshots can be trimmed by capacity or heap pressure. Diagnostics never retain prompts or session IDs.
+Live reads reuse immutable snapshots. Nested reads can proceed while unrelated cold reads queue. Full reads cannot be cancelled. Adaptive capacity drops from 5 to 3, 2 and 1 at 50%, 65% and 75% heap usage. The separate 85% pressure switch drops idle snapshots. Diagnostics never retain prompts or session IDs.
 
 ## 会话搜索（1.0.8，桌面隔离服务支持自 1.0.9 起）
 

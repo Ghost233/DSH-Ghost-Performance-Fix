@@ -1,3 +1,4 @@
+import { memoryKeys } from "./memory.js";
 import { hostVersion as version } from "./runtime.js";
 
 // Display-only compatibility labels. Switches never branch on these versions.
@@ -7,7 +8,7 @@ export const groups = [
   { id: "history", name: "DeepSeek Harness · Session history", keys: ["historyOpen","historyOlder","historyGuard"] },
   { id: "search", name: "DeepSeek Harness · Session search", keys: ["searchLocal","searchReuse","searchYield"] },
   { id: "liveCompact", name: "Live Compact SQLite", keys: ["compactCards", "compactRoutes", "compactStorage"] },
-  { id: "memory", name: "DeepSeek Harness · Session memory", keys: ["memoryCopy","memoryQueue","memoryCache","memoryPressure","memoryStats"] },
+  { id: "memory", name: "DeepSeek Harness · Session memory", keys: memoryKeys },
 ];
 
 function packageVersion(ctx, entry) {
@@ -39,7 +40,7 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
   }
   const snapshot = memory();
   const flags = {
-    ...snapshot.flags,
+    ...Object.fromEntries(memoryKeys.map(k => [k, snapshot.flags?.[k] ?? null])),
     inventory: active("ghost-performance-inventory") ? enabled("inventory") : null,
     configuration: active("settings") ? enabled("configuration") : null,
     timeline: active("timeline-experimental") && active("ghost-performance-locale") ? enabled("timeline") : null,
@@ -57,7 +58,7 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
     compactRoutes: lastRead("compactRoutes"),
     compactStorage: lastRead("compactStorage"),
   };
-  const actual = { memory: version, dsh: version, history: version, search: version, liveCompact: compactVersion };
+  const actual = { memory: packageVersion(ctx, active("session-query-sqlite")), dsh: version, history: version, search: version, liveCompact: compactVersion };
   return { version, nativeSearch: !!ctx.get("sessionSearch"), compactRunning: running, compactVersion,
     targets: groups.map(group => ({ ...group, actualVersion: actual[group.id], verifiedVersion: verifiedVersions[group.id],
       ...(group.id === "liveCompact" ? { running } : {}) })),

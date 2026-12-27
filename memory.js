@@ -1,135 +1,205 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getHeapStatistics } from "node:v8";
 import { resolveHost } from "./runtime.js";
 
-const Engine = await (async () => {
-  try { return (await import(resolveHost("dsh-session-query-sqlite"))).SqliteSessionQueryEngine; }
-  catch { return null; }
+const { Engine, QueryError } = await (async () => {
+  try {
+    const { SqliteSessionQueryEngine: Engine } = await import(resolveHost("dsh-session-query-sqlite"));
+    const { SessionQueryError: QueryError } = await import(resolveHost("dsh-session-query"));
+    return { Engine, QueryError };
+  } catch { return {}; }
 })();
-const keys = ["memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "memoryStats"];
+export const memoryKeys = ["memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "memoryStats"];
 const heap = () => getHeapStatistics().used_heap_size;
 const mib = bytes => Math.round(bytes / 1048576);
 
-// Queue before the native revision check, never between stat and open.
-// Re-enter the original method with the aborted signal to preserve its error type.
+// Only descendants of the *current* call may bypass its queue. A timer from
+// an older call must not inherit permission to bypass a later owner.
 function serial(onWait) {
-  const waiting = new Set();
-  let busy = false;
-  function advance() {
-    busy = false;
-    waiting.values().next().value?.();
-  }
-  return (run, signal) => new Promise((resolve, reject) => {
-    function start() {
-      waiting.delete(start);
-      signal?.removeEventListener("abort", start);
-      const cancelled = signal?.aborted;
-      if (!cancelled) busy = true;
-      const result = Promise.resolve().then(run);
-      if (!cancelled) result.then(advance, advance);
-      result.then(resolve, reject);
-    }
-    if (!busy || signal?.aborted) return start();
-    waiting.add(start);
-    onWait();
-    signal?.addEventListener("abort", start, { once: true });
-  });
+  const context = new AsyncLocalStorage(), waiting = new Set();
+  let owner;
+  return (run, signal, cancel) => {
+    if (signal?.aborted) return cancel();
+    if (owner && context.getStore() === owner) return run();
+    return new Promise((resolve, reject) => {
+      const resume = owner ? AsyncLocalStorage.bind(start) : start;
+      function abort() {
+        waiting.delete(resume);
+        try { resolve(cancel()); } catch (error) { reject(error); }
+      }
+      function start() {
+        waiting.delete(resume);
+        signal?.removeEventListener("abort", abort);
+        owner = Symbol();
+        const done = () => { owner = undefined; waiting.values().next().value?.(); };
+        const result = context.run(owner, async () => run());
+        result.then(done, done);
+        result.then(resolve, reject);
+      }
+      if (!owner) return start();
+      waiting.add(resume);
+      onWait();
+      signal?.addEventListener("abort", abort, { once: true });
+    });
+  };
 }
 
-export function setupMemory(ctx, enabled, underPressure = () => heap() >= getHeapStatistics().heap_size_limit * 0.7) {
+// Lower capacity immediately, but require a five-point drop before growing.
+const thresholds = [0.50, 0.65, 0.75, 0.85];
+const capacities = [5, 3, 2, 1, 0];
+function adaptiveLimit() {
+  let level = 0;
+  return (ratio, base, adaptive, pressure) => {
+    while (level < thresholds.length && ratio >= thresholds[level]) level++;
+    while (level && ratio < thresholds[level - 1] - 0.05) level--;
+    if (pressure && level === 4) return 0;
+    return adaptive ? Math.min(base, capacities[Math.min(level, 3)]) : base;
+  };
+}
+
+export function setupMemory(ctx, enabled, usage) {
   let current;
   ctx.inject(["sessionQuery"], scope => scope.effect(() => {
     const service = scope.get("sessionQuery");
     const db = service?.[Symbol.for("cordis.original")] ?? service;
-    if (!Engine || !(db instanceof Engine)) return;
+    if (!Engine || !QueryError || !(db instanceof Engine)) return;
     const reader = db._observations, corpus = db._corpus;
     if (!(reader?.cache instanceof Map) || !Number.isInteger(reader.cacheCapacity) ||
-        typeof corpus?.load !== "function" || typeof reader.read !== "function" ||
-        typeof reader.evictPastCapacity !== "function" || !Object.isExtensible(reader) || !Object.isExtensible(db)) return;
-    const queue = serial(() => { if (enabled("memoryStats")) queued++; }), hooks = [], counters = {};
+        typeof corpus?.load !== "function" || !corpus._ctx || !reader.ctx) return;
+    const methods = ["_readEvent", "readSession"];
+    if (!methods.every(k => typeof db[k] === "function" && db[k] === Engine.prototype[k])) return;
+    const hooks = new Map(), counters = {}, capacityFor = adaptiveLimit();
     const limit = getHeapStatistics().heap_size_limit;
-    let reused = 0, queued = 0, evicted = 0;
+    let disposed = false, timer, reused = 0, queued = 0, evicted = 0;
+    const on = k => !disposed && enabled(k);
+    const queue = serial(() => { if (on("memoryStats")) queued++; });
     function hook(target, key, wrap) {
-      const descriptor = Object.getOwnPropertyDescriptor(target, key);
-      const fn = wrap(target[key]);
-      target[key] = fn;
-      const active = () => target[key] === fn;
-      hooks.push({ active, restore() {
+      const desc = Object.getOwnPropertyDescriptor(target, key), original = target[key];
+      if (typeof original !== "function" || (desc ? !desc.writable : !Object.isExtensible(target))) return false;
+      const wrapped = wrap(original);
+      function fn(...args) { return (disposed ? original : wrapped).apply(this, args); }
+      const active = () => Object.getOwnPropertyDescriptor(target, key)?.value === fn;
+      hooks.set(key, { active, install() {
+        Object.defineProperty(target, key, { ...(desc ?? { configurable:true, writable:true }), value:fn });
+      }, restore() {
         if (!active()) return;
-        if (descriptor) Object.defineProperty(target, key, descriptor); else delete target[key];
+        if (desc) Object.defineProperty(target, key, desc); else delete target[key];
       }});
+      return true;
     }
-    async function measure(key, run) {
-      if (!enabled("memoryStats")) return run();
-      const row = counters[key] ??= { calls: 0, errors: 0, maxMs: 0, maxHeapDeltaMiB: 0, maxEvents: 0 };
+    function dispose() {
+      disposed = true;
+      clearInterval(timer);
+      if (current === report) current = undefined;
+      for (const hook of hooks.values()) hook.restore();
+    }
+
+    async function measure(key, run, cold, signal, cancel) {
+      const enqueue = cold && on("memoryQueue");
+      if (!on("memoryStats")) return enqueue ? queue(run, signal, cancel) : run();
+      const row = counters[key] ??= { calls:0, errors:0, maxMs:0, maxWaitMs:0, maxRunMs:0, maxHeapDeltaMiB:0, maxEvents:0 };
       row.calls++;
       const start = performance.now(), before = heap();
+      let began;
+      const begin = () => { began = performance.now(); return run(); };
       try {
-        const value = await run();
-        if (value.source !== "live") row.maxEvents = Math.max(row.maxEvents, value.events?.length ?? 0);
+        const value = await (enqueue ? queue(begin, signal, cancel) : begin());
+        if (value?.source !== "live") row.maxEvents = Math.max(row.maxEvents, value?.events?.length ?? 0);
         return value;
       } catch (error) { row.errors++; throw error; }
       finally {
-        row.maxMs = Math.max(row.maxMs, Math.round(performance.now() - start));
+        const end = performance.now();
+        row.maxMs = Math.max(row.maxMs, Math.round(end - start));
+        row.maxWaitMs = Math.max(row.maxWaitMs, Math.round((began ?? end) - start));
+        row.maxRunMs = Math.max(row.maxRunMs, Math.round(end - (began ?? end)));
         row.maxHeapDeltaMiB = Math.max(row.maxHeapDeltaMiB, mib(heap() - before));
       }
     }
 
-    // Both native methods detach the returned events with snapshotSessionEvent.
-    // Only substitute their private load for one call. Other corpus clients still
-    // receive detached logs, including any calls running concurrently.
-    const methods = ["_readEvent", "readSession"];
-    const compatible = methods.every(k => typeof db[k] === "function" && db[k] === Engine.prototype[k]);
-    if (!compatible) return;
-    for (const key of methods) hook(db, key, original => function(...args) {
-      if (!enabled("memoryCopy") && !enabled("memoryQueue") && !enabled("memoryStats")) return original.apply(this, args);
-      return measure(key, () => {
-        const session = scope.get("sessions")?.get(args[0]);
-        if (!session) {
-          const read = () => original.apply(this, args);
-          return enabled("memoryQueue") ? queue(read, args[4]) : read();
-        }
-        if (!enabled("memoryCopy") || typeof session.readEvents !== "function") return original.apply(this, args);
-        const load = async (id, signal) => {
-          signal?.throwIfAborted();
+    // Resolve from the same Cordis context as each native method, never the
+    // installing scope. Preserve the immutable cut taken at readEvents() entry.
+    for (const key of methods) {
+      if (!hook(db, key, original => function(...args) {
+        const read = () => original.apply(this, args);
+        if (!on("memoryCopy") && !on("memoryQueue") && !on("memoryStats")) return read();
+        const session = corpus._ctx.sessions.get(args[0]);
+        const signal = key === "_readEvent" ? args[4] : undefined;
+        if (!session) return measure(key, read, true, signal, () => signal.throwIfAborted());
+        if (!on("memoryCopy") || typeof session.readEvents !== "function") return measure(key, read);
+        const load = async (id, abort) => {
+          abort?.throwIfAborted();
+          if (id !== args[0] || id !== session.header.id) return corpus.load(id, abort);
           const header = structuredClone(session.header), inheritedEventCount = session.inheritedEventCount;
           const events = await session.readEvents();
-          signal?.throwIfAborted();
-          if (!Object.isFrozen(events)) return corpus.load(id, signal);
-          if (enabled("memoryStats")) reused++;
+          abort?.throwIfAborted();
+          if (!Array.isArray(events) || !Object.isFrozen(events)) return corpus.load(id, abort);
+          if (on("memoryStats")) reused++;
           return { header, inheritedEventCount, events };
         };
-        const receiver = new Proxy(this, { get: (target, k) => k === "_corpus" ? { load } : target[k] });
-        return original.apply(receiver, args);
-      });
-    });
+        const view = new Proxy(corpus, { get: (target,k) => k === "load" ? load : target[k] });
+        const receiver = new Proxy(this, { get: (target,k) => k === "_corpus" ? view : target[k] });
+        return measure(key, () => original.apply(receiver, args));
+      })) return;
+    }
+    if (!hook(reader, "read", original => function(id, options) {
+      const read = () => original.call(this, id, options);
+      if (!on("memoryQueue") && !on("memoryStats")) return read();
+      const cancel = () => {
+        throw new QueryError("session observation was aborted", "SESSION_QUERY_ABORTED", {cause: options.signal.reason});
+      };
+      return measure("observe", read, !reader.ctx.sessions.get(id), options?.signal, cancel);
+    })) return;
 
-    hook(reader, "read", original => function(id, options) {
-      if (!enabled("memoryQueue") && !enabled("memoryStats")) return original.call(this, id, options);
-      const read = () => measure("observe", () => original.call(this, id, options));
-      if (!enabled("memoryQueue") || scope.get("sessions")?.get(id)) return read();
-      return queue(read, options?.signal);
-    });
-    // Keep the native LRU, store guard and lease refcounts. Never change the
-    // configured capacity, even temporarily, or remove a live Session.
-    hook(reader, "evictPastCapacity", original => function(keep) {
-      let capacity = this.cacheCapacity;
-      if (enabled("memoryCache")) capacity = Math.min(capacity, 1);
-      if (enabled("memoryPressure") && underPressure()) capacity = 0;
-      if (capacity === this.cacheCapacity) return original.call(this, keep);
+    let failed = false;
+    const active = key => hooks.get(key).active();
+    function budget() {
+      const adaptive = on("memoryCache"), pressure = on("memoryPressure");
+      if (failed || !(adaptive || pressure)) return reader.cacheCapacity;
+      return capacityFor(usage ? usage() : heap() / limit, reader.cacheCapacity, adaptive, pressure);
+    }
+    if (!hook(reader, "evictPastCapacity", original => function(keep) {
+      let capacity;
+      try { capacity = budget(); } catch { failed = true; }
+      if (failed || capacity === this.cacheCapacity) return original.call(this, keep);
       const before = this.cache.size;
-      const result = original.call({ cache: this.cache, cacheCapacity: capacity }, keep);
-      if (enabled("memoryStats")) evicted += before - this.cache.size;
-      return result;
-    });
-    const timer = setInterval(() => {
-      if (reader.cache.size && (enabled("memoryPressure") || enabled("memoryCache"))) reader.evictPastCapacity();
-    }, 5000);
-    timer.unref();
-    current = () => ({
-      flags: Object.fromEntries(keys.map(k => [k, hooks.every(h => h.active()) ? enabled(k) : null])),
-      ...(enabled("memoryStats") ? { stats: { heapMiB: mib(heap()), limitMiB: mib(limit), cached: reader.cache.size, reused, queued, evicted, counters } } : {}),
-    });
-    return () => { clearInterval(timer); current = undefined; for (const h of hooks) h.restore(); };
+      const view = new Proxy(this, { get: (target,k) => k === "cacheCapacity" ? capacity : target[k] });
+      try { original.call(view, keep); } catch {
+        failed = true;
+        return original.call(this, keep);
+      }
+      if (on("memoryStats")) evicted += before - this.cache.size;
+    })) return;
+    function trim() {
+      try {
+        if (disposed || failed || !active("evictPastCapacity") || !reader.cache.size) return;
+        if (reader.cache.size > budget()) reader.evictPastCapacity();
+      } catch { failed = true; }
+    }
+    function report() {
+      const reads = methods.every(active), allReads = reads && active("read");
+      const cache = !failed && active("evictPastCapacity");
+      const flags = { memoryCopy: reads, memoryQueue: allReads, memoryStats: allReads,
+        memoryCache: cache, memoryPressure: cache };
+      for (const key of memoryKeys) flags[key] = flags[key] ? on(key) : null;
+      if (!on("memoryStats")) return {flags};
+      const stats = { heapMiB:mib(heap()), limitMiB:mib(limit), cached:reader.cache.size,
+        reused, queued, evicted, counters:structuredClone(counters) };
+      const rows = Object.values(stats.counters);
+      for (const field of ["calls", "errors"]) stats[field] = rows.reduce((n,r) => n + r[field], 0);
+      for (const field of ["maxMs", "maxWaitMs", "maxRunMs", "maxEvents", "maxHeapDeltaMiB"]) {
+        stats[field] = Math.max(0, ...rows.map(r => r[field]));
+      }
+      return { flags, stats };
+    }
+    try {
+      for (const hook of hooks.values()) hook.install();
+      timer = setInterval(trim, 5000);
+      timer.unref();
+      scope.on("loader/volatile-update", () => queueMicrotask(trim), {global:true});
+      current = report;
+      queueMicrotask(trim);
+      return dispose;
+    } catch { dispose(); }
   }));
-  return () => current?.() ?? { flags: Object.fromEntries(keys.map(k => [k, null])) };
+  return () => current?.() ?? { flags: Object.fromEntries(memoryKeys.map(k => [k, null])) };
 }

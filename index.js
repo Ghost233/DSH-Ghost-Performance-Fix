@@ -29,7 +29,7 @@ export const Config = Schema.object({
   compactStorage: Schema.boolean().default(false).description("Live Compact · 按连接复用 SQLite 预编译语句").volatile(),
   memoryCopy: Schema.boolean().default(false).description("会话内存 · 复用活跃会话快照").volatile(),
   memoryQueue: Schema.boolean().default(false).description("会话内存 · 冷会话读取排队").volatile(),
-  memoryCache: Schema.boolean().default(false).description("会话内存 · 缩小冷会话缓存").volatile(),
+  memoryCache: Schema.boolean().default(false).description("会话内存 · 按堆占用调整冷缓存").volatile(),
   memoryPressure: Schema.boolean().default(false).description("会话内存 · 高内存时释放空闲快照").volatile(),
   memoryStats: Schema.boolean().default(false).description("会话内存 · 记录读取开销").volatile(),
 });
