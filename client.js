@@ -51,6 +51,8 @@ window.__ModuleLoader__.load({
       historyGuard: "超大消息断线保护",
       historyGuardInfo: "拦截接近 100 MiB 上限的消息，保护共享连接。受影响的会话可能停止更新并报错，建议同时开启首屏分页。",
       search: "DeepSeek Harness · 会话搜索",
+      disableSearch: "停用会话全文搜索", disableSearchInfo: "立即保存。停止后台建索引、侧栏内容搜索和 Agent 会话及事件搜索。保留历史和已有索引，恢复搜索时可能补建索引。",
+      searchStopped: "索引服务已停用", searchRunning: "索引服务运行中", switchFailed: "切换失败，请重新打开设置核对状态。",
       searchLocal: "单会话局部索引",
       searchLocalInfo: "搜索会话内事件时只核对目标历史，减少无关读取。首次搜索仍可能加载目标日志，跨会话搜索仍需全局核对。",
       searchReuse: "复用活跃会话索引",
@@ -137,6 +139,8 @@ window.__ModuleLoader__.load({
       historyGuard: "Isolate oversized messages",
       historyGuardInfo: "Keep messages near the 100 MiB limit off the shared connection. The affected session can stop updating and report an error. Enable initial history paging too.",
       search: "DeepSeek Harness · Session search",
+      disableSearch: "Disable session full-text search", disableSearchInfo: "Saves immediately. Stops background indexing, sidebar content search and agent session and event searches. History and indexes are kept. Restoring search may resume indexing.",
+      searchStopped: "Index service disabled", searchRunning: "Index service running", switchFailed: "Switch failed. Reopen settings to check the current state.",
       searchLocal: "Index the requested session only",
       searchLocalInfo: "Limit event search to the requested history. Cold reads may load its log. Cross-session search still checks all sessions.",
       searchReuse: "Reuse live session indexes",
@@ -226,6 +230,27 @@ window.__ModuleLoader__.load({
         return () => controller.abort();
       }, [state.available, state.revision, state.saving]);
       const disabled = !state.writable || state.saving;
+      const [provider, setProvider] = React.useState(null);
+      const [notice, setNotice] = React.useState(null);
+      React.useEffect(() => {
+        if (!state.available) return;
+        let active = true;
+        props.readSearch().then(row => { if (active) setProvider(row); });
+        return () => { active = false; };
+      }, [state.available]);
+      async function toggleSearch(next) {
+        if (disabled || !provider || provider.readOnlyReason || notice === "saving") return;
+        setNotice("saving");
+        let application;
+        try {
+          const result = await props.enableSearch(!next);
+          if (result.ok) application = result.value.application;
+        } catch { /* Reconcile even when the response was lost. */ }
+        const row = await props.readSearch();
+        setProvider(row ?? { ...provider, readOnlyReason: "unknown" });
+        setNotice(application === "restart-required" ? "pending" :
+          application === "applied" && row?.enabled === !next ? null : "switchFailed");
+      }
       const line = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 };
       const button = { border: "1px solid color-mix(in srgb,currentColor 25%,transparent)", borderRadius: 8, padding: "6px 12px", fontSize: 13 };
       function versionLabel(id) {
@@ -237,7 +262,8 @@ window.__ModuleLoader__.load({
         return `${t("actualVersion")} ${actual} · ${t("verifiedVersion")} ${verified}`;
       }
       function row(key) {
-        const native = status?.nativeSearch && key.startsWith("search");
+        const immediate = key === "disableSearch";
+        const native = (provider || status?.nativeSearch) && key.startsWith("search");
         const compact = key.startsWith("compact");
         const restart = key === "gateway" || key === "terminal";
         const active = status?.flags?.[key];
@@ -251,8 +277,13 @@ window.__ModuleLoader__.load({
           : [t(compatible ? "compat" : "unchecked"), t(effect)];
         if (pending) labels.push(t("pending"));
         if (key === "toolSdk" && status?.sdk && active) labels.push(`${t("sdkHits")} ${status.sdk.hits}`, `${t("sdkMisses")} ${status.sdk.misses}`, `${t("sdkBypass")} ${status.sdk.bypass}`);
-        const risk = risks[key];
-        const requirement = t(restart ? "restart" : "live");
+        if (immediate) {
+          const phase = provider.fiberPhase;
+          labels.splice(0, labels.length, t(notice ?? (provider.readOnlyReason ? "readOnly" :
+            provider.enabled && phase === "active" ? "searchRunning" : !provider.enabled && phase === null ? "searchStopped" : "unknown")));
+        }
+        const risk = immediate ? "medium" : risks[key];
+        const requirement = t(restart || (immediate && notice === "pending") ? "restart" : "live");
         const details = t(risk) + " · " + (restart ? t("restartDetail") : requirement);
         const description = ns + key;
         const badge = description + "-risk";
@@ -265,9 +296,11 @@ window.__ModuleLoader__.load({
                 lineHeight: "20px", padding: "0 7px", borderRadius: 6, whiteSpace: "nowrap" } }, requirement)),
             h("div", { id: description, style: { marginTop: 4 } },
               h("div", { style: { fontSize: 13 } }, t(native ? "nativeInfo" : key + "Info")),
-              h("div", { style: { fontSize: 12, opacity: .78, marginTop: 4 } }, native ? t("native") : labels.join(" · ")))),
-          h(Switch, { label: t(key), describedBy: badge + " " + description, checked: state.values[key], disabled: disabled || !!native,
-            onChange: next => props.edit(key, String(next)) }));
+              h("div", { role: immediate ? "status" : undefined, style: { fontSize: 12, opacity: .78, marginTop: 4 } }, native ? t("native") : labels.join(" · ")))),
+          h(Switch, { label: t(key), describedBy: badge + " " + description,
+            checked: immediate ? !provider.enabled : state.values[key],
+            disabled: disabled || !!native || (immediate && (!!provider.readOnlyReason || notice === "saving")),
+            onChange: immediate ? toggleSearch : next => props.edit(key, String(next)) }));
       }
       return h(SettingsForm, { state, onSave: props.save, onDiscard: props.discard,
         labels: Object.fromEntries(["save", "saving", "saveFailed", "readOnly", "unavailable"].map(k => [k, t(k)])) },
@@ -282,7 +315,7 @@ window.__ModuleLoader__.load({
             group.id === "memory" && status?.memory?.calls != null ? memorySummary(status.memory, t) : null,
             group.id === "listing" && status?.listing ? h("div", { style: { padding: "10px 14px 0", fontSize: 13, lineHeight: 1.7 } },
               `${t("scans")} ${status.listing.scans} · ${t("joined")} ${status.listing.joined} · ${t("lookups")} ${status.listing.lookups} · ${t("width")} ${status.listing.concurrency ?? t("unknown")}`) : null,
-            h("div", { style: { padding: "0 14px" } }, ...group.keys.map(row)))),
+            h("div", { style: { padding: "0 14px" } }, group.id === "search" && provider ? row("disableSearch") : null, ...group.keys.map(row)))),
           h("div", { style: { ...line, flexWrap: "wrap" } },
             h("span", { role: "status" }, t(state.saving ? "saving" : state.dirty ? "dirty" : "saved")),
             h("div", { style: { display: "flex", gap: 8 } },
@@ -291,10 +324,19 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ["slots", "locale", "configForms"],
+      inject: ["slots", "locale", "configForms", "remote", "remote:pluginManager"],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register("performanceFix", { zh, en }), "performance fix labels");
         const scope = ctx.configForms.get(ns);
+        const searchId = "include:session-search-sqlite";
+        async function readSearch() {
+          try {
+            const result = await ctx.remote.pluginManager.listPlugins();
+            if (result.ok) return result.value.find(row => row.entryId === searchId &&
+              row.patchId === "session-search-sqlite" && row.moduleName === "@deepseek-ai/dsh-session-search-sqlite");
+          } catch { /* Older hosts may lack plugin management. */ }
+          return null;
+        }
         const model = new SettingsFormModel(scope, keys.map(field => ({
           field, format: value => String(value === true),
           parse: text => text === "true" || text === "false" ? { kind: "set", value: text === "true" } : undefined,
@@ -308,7 +350,8 @@ window.__ModuleLoader__.load({
         const name = "plugins.bundle.config";
         ctx.effect(() => ctx.configForms.whileServed([ns], () => ctx.slots.inject(name, () => ctx.slots.register({
           name, key: "dsh-ghost-performance-fix", locale: "performanceFix",
-          inject: () => ({ hooks: { performanceFix: store }, ...model.actions() }),
+          inject: () => ({ hooks: { performanceFix: store }, ...model.actions(), readSearch,
+            enableSearch: enabled => ctx.remote.pluginManager.setPluginEnabled(searchId, enabled) }),
         }, SettingsPage))), "performance fix settings");
       },
     };

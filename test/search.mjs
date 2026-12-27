@@ -184,6 +184,15 @@ test("desktop root never and isolated tool first-search bind only the working pr
   assert.equal(status("searchLocal"),true);await fiber.dispose();assert.equal(one.searchEvents,Engine.prototype.searchEvents);await one.close();
 });
 
+test("disabled dedicated provider never reattaches legacy optimizations", async t => {
+  const { setupSearch } = await import("../search.js");
+  const { ctx, stop } = fixture(t, all()); stop();
+  const entry = {disabled:true,options:{id:"session-search-sqlite",name:"@deepseek-ai/dsh-session-search-sqlite"}};
+  ctx.provide("loader", {entries:()=>[entry]});
+  const status = setupSearch(ctx,()=>true); await tick();
+  assert.equal(status("searchReuse"),null);
+});
+
 test("native sessionSearch owns field searches and releases the legacy hook", async t => {
   let path;
   try { path = resolveHost("dsh-session-search-sqlite"); } catch { return t.skip("legacy host"); }

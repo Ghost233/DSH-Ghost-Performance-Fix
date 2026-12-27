@@ -10,6 +10,18 @@ import { Config } from "../index.js";
 const { default: Loader } = await import(resolveHost("cordis-plugin-loader"));
 const { loadOverlayPatches, composeEntries } = await import(resolveHost("dsh-app-boot"));
 
+test("desktop disablement survives Web warmup and removing the override restores the provider", t => {
+  const id = "session-search-sqlite";
+  const layers = ["dsh-base", "dsh-web-app"].map(pkg =>
+    loadOverlayPatches("dsh", join(process.env.DSH_INSTALL_DIR, "..", pkg, "cordis.patch.yml")));
+  const provider = extra => composeEntries([...layers, extra]).find(row => row.id === id);
+  if (!provider([])) return t.skip("legacy host");
+  const off = provider([{id, disabled:true}]);
+  assert.equal(off.config.warmup, true);
+  assert.equal(off.disabled, true);
+  assert.equal(provider([]).disabled ?? false, false);
+});
+
 test("native Loader mounts the real package and changes flags without service replacement", async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(),"ghost-inventory-test-")));
   const dir = dirname(import.meta.dirname);

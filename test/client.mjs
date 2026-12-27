@@ -29,20 +29,22 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url))
 const client = readFileSync(new URL("../" + pkg.exports["./client"], import.meta.url), "utf8");
 const keys = Object.keys(Config({}));
 
-function mount(scope, status, locale = "zh") {
+function mount(scope, status, locale = "zh", manager) {
   let page, props, labels;
+  const hooks = []; let slot;
   const react = { createElement: (type, props, ...children) => ({ type, props, children }),
-    useState: () => [status], useEffect() {} };
+    useState(initial) { const i=slot++; if (!(i in hooks)) hooks[i]=i===0 ? status : initial; return [hooks[i], value=>{hooks[i]=value}]; },
+    useEffect(fn) { const i=slot++; if (manager && !hooks[i]) { hooks[i]=true; fn(); } } };
   const primitives = { SettingsFormModel, SettingsForm: "form", Switch: "switch" };
-  const ctx = { effect: fn => fn(), locale: { register: (_, data) => { labels = data[locale]; } },
+  const ctx = { remote: {pluginManager:manager}, effect: fn => fn(), locale: { register: (_, data) => { labels = data[locale]; } },
     configForms: { get: ns => { assert.equal(ns, "ghost-performance-fix"); return scope; }, whileServed: (_, fn) => fn() },
     slots: { inject: (_, fn) => fn(), register(entry, Page) {
       assert.equal(entry.name, "plugins.bundle.config"); assert.equal(entry.key, pkg.name);
       const actions = entry.inject();
       props = { ...actions, t: k => labels[k], usePerformanceFix: fn => fn(actions.hooks.performanceFix.getSnapshot()) };
-      page = () => Page(props);
+      page = () => {slot=0;return Page(props)};
     } } };
-  runInNewContext(client, { window: { __ModuleLoader__: { load({ id, factory }) {
+  runInNewContext(client, { AbortController, fetch:async()=>({ok:true,json:async()=>status}), window: { __ModuleLoader__: { load({ id, factory }) {
     assert.equal(id, pkg.name); factory(key => key === "react" ? react : primitives).apply(ctx);
   } } } });
   return () => {
@@ -54,6 +56,37 @@ function mount(scope, status, locale = "zh") {
       text: nodes.filter(n => typeof n === "string").join(" ") };
   };
 }
+
+
+test("search provider writes immediately and preserves unrelated drafts", async () => {
+  const calls = []; let writable = true, outcome = "applied";
+  const scope = { subscribe: () => () => {}, getSnapshot: () => ({ status: "ready", writable, revision: 1, user: {}, base: {}, value: {} }) };
+  const provider = { entryId: "include:session-search-sqlite", patchId: "session-search-sqlite", moduleName: "@deepseek-ai/dsh-session-search-sqlite", enabled: true, fiberPhase: "active" };
+  const manager = { listPlugins: async () => ({ok:true, value:[{...provider}]}),
+    async setPluginEnabled(id, enabled) {
+      calls.push([id,enabled]);
+      if (outcome === "applied") Object.assign(provider,{enabled, fiberPhase: enabled ? "active" : null});
+      return {ok:true,value:{application:outcome}};
+    } };
+  const view = mount(scope, {}, "zh", manager);
+  view(); await new Promise(r=>setImmediate(r));
+  const toggle = () => view().switches.find(x=>x.label === "停用会话全文搜索");
+  assert.equal(toggle().checked,false);
+  view().switches[0].onChange(true);
+  await toggle().onChange(true);
+  assert.equal(toggle().checked,true); assert.equal(view().state.dirty,true);
+  assert.equal(view().switches.filter(x=>x.disabled).length,3);
+  view().click("恢复默认"); assert.equal(toggle().checked,true);
+  outcome = "failed"; await toggle().onChange(false);
+  assert.equal(toggle().checked,true); assert.match(view().text,/切换失败/);
+  outcome = "restart-required"; await toggle().onChange(false); assert.match(view().text,/等待重启/);
+  outcome = "applied"; await toggle().onChange(false); assert.equal(toggle().checked,false);
+  assert.deepEqual(calls, [false,true,true,true].map(value=>[provider.entryId,value]));
+  writable=false; const locked=mount(scope,{},"zh",manager);locked();await new Promise(r=>setImmediate(r));
+  assert.equal(locked().switches[10].disabled,true);
+  provider.moduleName="other";writable=true;const other=mount(scope,{},"zh",manager);other();await new Promise(r=>setImmediate(r));
+  assert.equal(other().switches.length,25);
+});
 
 test("all switches describe risk and impact before enabling, in both locales", () => {
   const base = Object.fromEntries(keys.map(k => [k, false]));

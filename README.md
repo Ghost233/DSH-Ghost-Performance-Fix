@@ -2,6 +2,14 @@
 
 **这是 Ghost233 维护的个人性能优化项目，与 DeepSeek Harness（DSH）官方无隶属关系。** 目标是减少长会话中的主线程停顿、重复计算和同步文件读取。插件使用 DSH 的组合层和服务，部分优化依赖运行时内部方法，不改写 Station 安装目录，也不负责采集 CPU 报告。
 
+## 停用会话全文搜索（1.1.5）
+
+在「插件 → Ghost 性能优化 → 设置 → DeepSeek Harness · 会话搜索」开启「停用会话全文搜索」。开关直接调用 DSH 插件管理器，立即保存至当前配置，不受下方保存、放弃修改、恢复默认或卸载本插件影响。安装本插件不会自动改变搜索状态。
+
+在 0.4.0-rc.1 上停用 `session-search-sqlite` 会停止后台预热和全文索引更新。侧栏内容搜索、`session_search` 和 `session_event_search` 将不可用。普通列表、历史读取、事件追溯和已有索引保留。旧版三项搜索优化仍只读。关闭此开关或在官方插件管理器重新启用该组件即可恢复，可能触发补建索引。如显示等待重启，请按宿主提示处理。
+
+**Disable session full-text search** changes the native provider immediately and independently of the 25 preferences. Disabling it stops startup indexing, sidebar content search and agent full-text searches. History, tracing and existing indexes remain. Turn the switch off or enable the provider in DSH to resume indexing.
+
 ## 1.1.0 兼容性
 
 支持 DSH `0.4.0-alpha.1` 和 `0.4.0-rc.1`。本次在后者验证，保留前者的搜索路径。

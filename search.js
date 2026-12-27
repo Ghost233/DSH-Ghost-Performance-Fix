@@ -175,7 +175,9 @@ export function setupSearch(ctx, enabled) {
     if (disposed || !host?.Engine) return;
     const providers = new Set();
     // The dedicated provider owns both tool and sidebar searches. Never modify its index.
-    const native = ctx.get("sessionSearch");
+    const entries = [...(ctx.get("loader")?.entries() ?? [])];
+    const native = ctx.get("sessionSearch") || entries.some(entry =>
+      entry.options?.id === "session-search-sqlite" && entry.options.name === "@deepseek-ai/dsh-session-search-sqlite");
     function add(scope) {
       if (native) return;
       const query = scope?.get("sessionQuery");
@@ -183,7 +185,7 @@ export function setupSearch(ctx, enabled) {
       if (engine instanceof host.Engine && engine.config?.openAt !== "never" && !engine._closed) providers.add(engine);
     }
     add(ctx);
-    for (const entry of ctx.get("loader")?.entries() ?? []) {
+    for (const entry of entries) {
       if (entry.options?.name === "@deepseek-ai/dsh-session-query-sqlite" && !entry.disabled) add(entry.ctx);
     }
     for (const [engine, stop] of installed) {
