@@ -22,38 +22,44 @@ test("desktop disablement survives Web warmup and removing the override restores
   assert.equal(provider([]).disabled ?? false, false);
 });
 
-test("native Loader mounts the real package and changes flags without service replacement", async t => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(),"ghost-inventory-test-")));
+test("native inventory survives Fix activation, disablement, and removal during a read", async t => {
   const dir = dirname(import.meta.dirname);
-  mkdirSync(join(root,"node_modules"));
-  symlinkSync(dir,join(root,"node_modules/dsh-ghost-performance-fix"),"dir");
+  const root = realpathSync(mkdtempSync(join(tmpdir(),"fix-native-")));
   const ctx = new Context();
   t.after(async () => {
     await ctx.fiber.dispose();
     assert.equal(realpathSync(root),root);
     rmSync(root,{recursive:true});
   });
-  ctx.logger = { error: e => assert.fail(String(e)), warn: e => assert.fail(String(e)) };
+  mkdirSync(join(root,"node_modules"));
+  symlinkSync(dir,join(root,"node_modules/dsh-ghost-performance-fix"),"dir");
+  symlinkSync(join(process.env.DSH_INSTALL_DIR,".."),join(root,"node_modules/@deepseek-ai"),"dir");
   await ctx.plugin(Loader,{baseUrl:pathToFileURL(join(root,"package.json")).href}).await();
-  await new Promise(resolve => setImmediate(resolve));
-  const loader = ctx.get("loader");
-  ctx.provide("settings", {describe: () => [{ns:"locale", value:{preference:"zh"}},{ns:"other"}]});
-  const rows=composeEntries([loadOverlayPatches("dsh",join(dir,"cordis.patch.yml"))]);
-  await loader.root.update(rows);
-  await loader.await();
-  for (const e of loader.entries()) { await e.fiber?.await(); assert.equal(e.fiber?.state, 2); }
-  const service=ctx.get("ghostPerformanceFix");
-  assert.equal(service.enabled("inventory"),false);
+  const loader=ctx.get("loader");
+  const native=[{insert:[{id:"plugin-inventory",name:"@deepseek-ai/dsh-host-plugin-inventory"}]}];
+  const patch=loadOverlayPatches("dsh",join(dir,"cordis.patch.yml"));
+  const legacy=[{id:"ghost-performance-fix",config:{inventory:true,timeline:true,terminal:true,gateway:true,configuration:true}}];
+  const load=async layers=>{await loader.root.update(composeEntries(layers));await loader.await()};
+  const inventory=()=>ctx.get("pluginInventory")[Symbol.for("cordis.original")];
+  await load([native]);
+  const original=inventory();assert.ok(original);
+  await load([native,patch,legacy]);
+  assert.ok(inventory()===original);
+  const fix=ctx.get("ghostPerformanceFix");
+  assert.equal(fix.enabled("configuration"),true);
+  for(const key of ["inventory","timeline","terminal","gateway"]) assert.equal(fix.enabled(key),false);
   const entry=loader.resolve("ghost-performance-fix");
-  await entry.update({config:{inventory:true,timeline:true}});
-  assert.equal(service.enabled("inventory"),true);
-  const language=loader.resolve("ghost-performance-locale").ctx.get("settings");
-  assert.equal(language.describe({redactSecrets:true}).length,1);
-  assert.equal(ctx.get("settings").describe().length,2);
-  assert.ok(ctx.get("pluginInventory"));
-  await entry.update({config:{}});
-  assert.equal(service.enabled("inventory"),false);
-  assert.equal(language.describe({redactSecrets:true}).length,2);
+  await entry.update({disabled:true});await loader.await();
+  assert.ok(inventory()===original);
+  await entry.update({disabled:false});await loader.await();
+  let resume;
+  ctx.provide("agentPresets",{compositionInventory:()=>new Promise(resolve=>{resume=resolve})});
+  const pending=original.list();
+  await new Promise(resolve=>setImmediate(resolve));
+  await load([native]);
+  resume([]);assert.ok((await pending).entries.length);
+  assert.ok(inventory()===original);
+  assert.equal(ctx.get("ghostPerformanceFix"),undefined);
 });
 
 test("official SettingsForms sees all switches and reuses only synchronous reads", async t => {
@@ -73,7 +79,7 @@ test("official SettingsForms sees all switches and reuses only synchronous reads
     return [{entry:loader.resolve("ghost-performance-fix"),inherited:{},override:{}}];
   }});
   await loader.root.update([
-    {id:"ghost-performance-fix",name:pathToFileURL(join(dir,"index.js")).href,config:{configuration:true}},
+    {id:"ghost-performance-fix",name:pathToFileURL(join(dir,"index.js")).href,config:{configuration:true,inventory:true,timeline:true,terminal:true,gateway:true}},
     {id:"settings",name:"@deepseek-ai/dsh-settings",disabled:{__jsExpr:"!ctx.get('profileContext')"}},
   ]);
   await loader.await();
@@ -85,6 +91,39 @@ test("official SettingsForms sees all switches and reuses only synchronous reads
   assert.equal(form.ns,"ghost-performance-fix");
   assert.equal(Object.keys(form.value).length,Object.keys(Config({})).length);
   assert.equal(form.value.configuration,true);
+  assert.equal("gateway" in form.value || "terminal" in form.value || "inventory" in form.value || "timeline" in form.value,false);
   read(); assert.equal(reads-before,1);
   await Promise.resolve(); read(); assert.equal(reads-before,2);
+});
+
+test("Loader changes only the required memory methods and restores native ownership", async t=>{
+  const ctx=new Context();t.after(()=>ctx.fiber.dispose());
+  const {SqliteSessionQueryEngine}=await import(resolveHost("dsh-session-query-sqlite"));
+  ctx.provide("sessions",{get:()=>undefined,list:()=>[]});
+  ctx.provide("sessionProjections",{register:()=>()=>{}});
+  const db=new SqliteSessionQueryEngine(ctx,{path:":memory:",openAt:"never",preparedSessionCacheSize:2});
+  t.after(()=>db.close());
+  await ctx.plugin(Loader,{baseUrl:pathToFileURL(join(process.env.DSH_INSTALL_DIR,"package.json")).href}).await();
+  const loader=ctx.get("loader");
+  const name=new URL("../index.js",import.meta.url).href;
+  const targets=[db,db,db._observations,db._observations];
+  const methods=["_readEvent","readSession","read","evictPastCapacity"];
+  const native=methods.map((k,i)=>targets[i][k]);
+  await loader.root.update([{id:"fix",name,config:{}}]);await loader.await();
+  const entry=loader.resolve("fix"),uid=entry.fiber.uid;
+  const check=expected=>{
+    assert.equal(entry.fiber.uid,uid);
+    assert.deepEqual(methods.filter((k,i)=>targets[i][k]!==native[i]),expected);
+    assert.equal(db._observations.cacheCapacity,2);
+  };
+  check([]);
+  const keys=["memoryCopy","memoryQueue","memoryStats","memoryBudget","memoryCache","memoryPressure"];
+  for(let mask=63;mask>=0;mask--){
+    const config=Object.fromEntries(keys.map((key,i)=>[key,!!(mask & (1<<i))]));
+    await entry.update({config});await loader.await();
+    const reads=config.memoryQueue || config.memoryStats;
+    const required=[config.memoryCopy || reads,config.memoryCopy || reads,reads || config.memoryBudget,
+      config.memoryCache || config.memoryPressure];
+    check(methods.filter((_,i)=>required[i]));
+  }
 });

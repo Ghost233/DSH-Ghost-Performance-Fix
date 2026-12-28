@@ -26,6 +26,22 @@ function fixture(t, flags, persistence, openAt = "first-search") {
 const all = () => new Set(["searchLocal","searchReuse","searchYield"]);
 const events = (db,sessionId,options={}) => db.searchEvents({sessionId,query:"needle",...options});
 const globalSearch = db => db.searchSessions({query:"needle"});
+test("read-only second search method leaves both native methods intact", t=>{
+  const {db,stop}=fixture(t,all());stop();
+  const first=db.searchEvents, second=db.searchSessions;
+  Object.defineProperty(db,"searchSessions",{value:second,configurable:true,writable:false});
+  assert.equal(installSearch(db,()=>true),undefined);
+  assert.equal(db.searchEvents,first);assert.equal(db.searchSessions,second);
+});
+
+test("retained legacy search delegates after removal",async t=>{
+  const {db,stop,live}=fixture(t,all());
+  const previous=db.searchEvents.bind(db);
+  db.searchEvents=(...args)=>previous(...args);
+  await events(db,"a");const before=live.get("b").reads;
+  stop();await events(db,"a");assert.ok(live.get("b").reads>before);
+});
+
 test("target-only search preserves unrelated rows, filters, generations and serialization", async t => {
   const flags = new Set(), {db,live} = fixture(t, flags);
   const baseline = await globalSearch(db); assert.equal(baseline.items.length,2);

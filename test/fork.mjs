@@ -103,3 +103,20 @@ test("incompatible controller leaves persistence alone",async t=>{
   const report=setupFork(other,()=>true);await new Promise(r=>setImmediate(r));
   assert.equal(report().flags,undefined);assert.equal(db.materialize,Store.prototype.materialize);
 });
+
+for (const codec of ["none","zstd"]) test(`unload at second batch preserves ${codec} parent and child`,async t=>{
+  const {db,fork,fiber,path,expected}=await fixture(t,codec);
+  const before=await readFile(path("parent"));
+  const encode=db.generationFormat.encodeEvent;
+  let disposal;
+  db.generationFormat.encodeEvent=function(event){
+    if(event.seq===310) disposal=fiber.dispose();
+    return encode.call(this,event);
+  };
+  try { await fork("during");assert.ok(disposal);await disposal; }
+  finally { db.generationFormat.encodeEvent=encode; }
+  assert.equal(db.materialize,Store.prototype.materialize);
+  const child=await db.open("during","read");
+  try { assert.deepEqual((await child.read()).events,expected); } finally { await child.close(); }
+  assert.deepEqual(await readFile(path("parent")),before);
+});

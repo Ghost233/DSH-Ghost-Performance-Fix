@@ -8,7 +8,7 @@
 
 在 0.4.0-rc.1 上停用 `session-search-sqlite` 会停止后台预热和全文索引更新。侧栏内容搜索、`session_search` 和 `session_event_search` 将不可用。普通列表、历史读取、事件追溯和已有索引保留。旧版三项搜索优化仍只读。关闭此开关或在官方插件管理器重新启用该组件即可恢复，可能触发补建索引。如显示等待重启，请按宿主提示处理。
 
-**Disable session full-text search** changes the native provider immediately and independently of the 30 preferences. Disabling it stops startup indexing, sidebar content search and agent full-text searches. History, tracing and existing indexes remain. Turn the switch off or enable the provider in DSH to resume indexing.
+**Disable session full-text search** changes the native provider immediately and independently of the 26 preferences. Disabling it stops startup indexing, sidebar content search and agent full-text searches. History, tracing and existing indexes remain. Turn the switch off or enable the provider in DSH to resume indexing.
 
 ## 1.1.0 兼容性
 
@@ -18,9 +18,9 @@ When DSH provides sessionSearch, it manages search indexing. Legacy preferences 
 
 ## 开关与支持版本
 
-在 DSH 的「插件 → Ghost 性能优化 → 设置」中勾选需要的项目并保存。**30 项默认全部关闭**。1.0.5 新增首屏分页、历史翻页和超限保护。取消勾选再保存即可独立关闭。建议每次只改一项，用相近负载检查效果。
+在 DSH 的「插件 → Ghost 性能优化 → 设置」中勾选需要的项目并保存。**26 项默认全部关闭**。1.0.5 新增首屏分页、历史翻页和超限保护。取消勾选再保存即可独立关闭。建议每次只改一项，用相近负载检查效果。
 
-1.0.7 起，标题旁的标签写明「需重启」或「无需重启」。终端探测和网关背压需重启 Host，其余选项按各自的调用时机生效。绿色、黄色、红色依次表示低、中、高风险。悬停或使用读屏可查看等级。副标题说明优化内容及影响。启停整包若触发网关重载，所有客户端都会断开并重连。
+设置标签显示生效时机和风险等级，悬停或使用读屏可查看说明。各项优化按各自的调用时机生效。
 
 从 1.0.1 起，开关直接显示在「包含的组件」上方。自 1.0.4 起，设置按实际目标分组：**DeepSeek Harness**、**DeepSeek Harness · 会话与历史传输**（1.0.5 新增）、**DeepSeek Harness · 会话搜索**（1.0.8 新增）、**Live Compact SQLite** 与 **DeepSeek Harness · 会话内存**（1.1.1 新增）。每组标题显示实际版本与验证版本：实际版本在运行时从宿主或当前运行的组件包读取；验证版本是本包联测使用的版本。分叉适配依赖内部写入接口，仅在下方明确列出的宿主版本上挂载。
 
@@ -30,11 +30,7 @@ When DSH provides sessionSearch, it manages search indexing. Legacy preferences 
 
 | 目标分组 / 优化及设置键 | Fix 版本 | DSH 支持版本 | 目标组件与版本 | 开启后的行为 | 关闭与生效时机 |
 |---|---|---|---|---|---|
-| DeepSeek Harness / 插件清单 `inventory` | 1.0.0 | 0.4.0-rc.1 | dsh-host-plugin-inventory、dsh-app-boot 0.4.0-rc.1 | 同一请求按包名和基址去重，在 Worker 中读取语言包、清单和图标 | 下次请求恢复原生 `list()` |
 | DeepSeek Harness / 配置读取 `configuration` | 1.0.0 | 0.4.0-rc.1 | dsh-settings、dsh-config-editor 0.4.0-rc.1 | 仅官方设置服务在同一同步批次复用 `configuration()` 结果 | 下次访问恢复逐次读取 |
-| DeepSeek Harness / 时间线语言 `timeline` | 1.0.0 | 0.4.0-rc.1 | dsh-timeline 0.4.0-rc.1 | 仅在隔离的 Timeline 作用域直接读取活跃语言偏好，旧环境回退缓存最长 1 秒 | 下次查询委托原生设置服务 |
-| DeepSeek Harness / 终端探测 `terminal` | 1.0.0 | 0.4.0-rc.1 | dsh-terminal-panel 0.4.0-rc.1，macOS 验证 | 重复探测间隔 1000 → 2000 ms | 恢复 1000 ms，开关均需重启 Host |
-| DeepSeek Harness / 网关背压 `gateway` | 1.0.0 | 0.4.0-rc.1 | dsh-api-gateway 0.4.0-rc.1 | WebSocket 流发送积压阈值从 1 MiB 降至 256 KiB，较早等待积压消退 | 恢复 1 MiB，开关均需重启 Host |
 | DeepSeek Harness / 工具 SDK 声明 `toolSdk` | 1.0.4 | 0.4.0-rc.1 | dsh-tool-registry-ptc 0.4.0-rc.1 | 按当前绑定、名称、描述、输入/输出 Schema、运行格式和隔离模式生成内容指纹；指纹相同才复用上次成功生成的 TypeScript SDK，变化时重新走宿主 `renderSdk` 校验与生成。不缓存失败结果，不改变工具参数校验 | 关闭后直接调用原 `renderSdk`；开关无需重启 |
 | DeepSeek Harness / 流式分片让出 `streamYield` | 1.0.4 | 0.4.0-rc.1 | dsh-llm 流式事件（LLM 适配器输出） | 大量连续已解码分片按每 16 片且距上次让出满 8 ms 的节奏分批让出事件循环；不修改内容、不缓冲、不拆分单个超大块，保留取消信号处理 | 关闭后直接传递原来源流；开关无需重启 |
 | 会话与历史传输 / 首屏历史智能分页 `historyOpen` | 1.0.5 | 0.4.0-rc.1 | dsh-api-session-controller 0.4.0-rc.1 | 首屏目标 4 MiB，保留完整消息组，较早内容可向上加载。 | 下次打开或重新订阅 |
@@ -93,6 +89,7 @@ Concurrent JSONL list requests share only discovery before it begins. Source che
 - 冷会话的 observeSession、readEvent 和 readSession 共用一个队列，先排队再核对持久化版本。同一调用链嵌套的冷读取可在外层完成前执行，其他请求按顺序等待。observeSession 和 readEvent 支持等待期间取消。宿主 readSession 仅接收会话 ID，无法取消。长时间读盘会延迟其他冷读取，已开始的操作不会因关闭开关而中断。
 - 缓存容量和压力开关彼此独立。自适应容量从最多 5 份起，达到 V8 堆上限的 50%、65%、75% 时分别缩到 3、2、1 份，不超过宿主原配置。压力开关在 85% 时释放所有未使用的冷快照。回落到相应阈值以下超过 5 个百分点后逐档放宽，避免频繁重读。只开压力开关时，低压力下按宿主配置缓存。
 - 原生淘汰、配置更新及每 5 秒检查一次。仍由宿主跳过在用或即将交付的快照。采样异常时停止主动收缩并显示状态未知。释放引用后由 V8 自行回收。关闭后恢复原生容量，移出的缓存按需重建。
+- 六项会话内存优化全关时，查询与缓存方法保持原生，不启动缓存检查定时器。只开启统计、排队或快照复用时也不启动定时器。动态容量以官方 `preparedSessionCacheSize` 为上限，不会改写该设置。关闭优化无法恢复已经移出的空闲缓存，后续读取由官方服务重建。
 - 读取统计仅存进程内，记录快照复用、排队与缓存移出次数，按方法累计调用数、错误数、最大事件数（不展开活跃观察）、最长总耗时（含等待）、最长排队、最长执行和最大堆净增量，各最大值可能来自不同调用。关闭后停止统计并隐藏数据，卸载后清空。打开设置或保存时获取快照。进程堆变化包含并发请求和 GC 的影响，不能用作单次分配或泄漏的证明。
 - 不释放活跃会话，不修改历史、归档、访问控制、搜索库或 V8 参数。无法保证杜绝内存耗尽。
 
@@ -123,11 +120,9 @@ Session history: opt-in opening and backward pagination target 4 MiB per page. O
 
 ## 接入条件与限制
 
-- 适用于带有官方 `dsh-base` 与 `dsh-web-app` 的桌面 Web 配置。把本包放在官方组件之后。Timeline 和终端面板为可选组件，未安装时对应功能无效，Loader 可能提示找不到目标条目。无需安装 Ghost Performance 监控插件。
-- 安装或移除整包后重启 Host。组合层停用默认 `plugin-inventory`，由同名服务的子类接替；即使清单开关关闭，仍由子类调用官方实现。不要同时装旧的独立清单预览包。恢复完整官方组合时请移除整个 Fix 包再重启，单独禁用内部清单条目会使清单不可用。
-- 清单运行状态每次从 Loader 获取。Worker 只接收包名和解析基址，不接收会话内容；空闲 30 秒退出。线程故障或超时会回退到官方同步调用，当次仍可能停顿。
-- 配置复用在下一微任务、配置重载或提交时失效。Timeline 语言偏好变化时会失效。两个开关互不依赖。
-- 终端和网关使用官方配置参数，只针对默认组合。已有更高优先级的用户层配置会覆盖这些设置。探测频率降低可能让提示符识别更慢。背压更早介入可能降低吞吐，不能消除单个大帧的序列化耗时。两项只验证参数与开关行为，尚未在生产负载下确认收益。
+- 适用于带有官方 `dsh-base` 与 `dsh-web-app` 的桌面 Web 配置。把本包放在官方组件之后。无需安装 Ghost Performance 监控插件。
+- 1.1.7 恢复官方插件清单和 Timeline 语言服务，停止覆盖终端探测与网关背压参数。旧版 `inventory`、`timeline`、`terminal`、`gateway` 偏好不再生效，无需手动删除。请整包升级。移除旧版覆盖时网关可能重载并触发重连，如宿主提示重启，请在空闲时重启。
+- 配置复用在下一微任务、配置重载或提交时失效。关闭后已取得的读取器也会转发原方法。
 - 工具 SDK 缓存按字段顺序逐项比对，每个注册表只保留上次成功声明及其字段序列。命中无需拼接完整字符串键，随插件卸载释放。指纹读取失败或运行时不可用时直接走原路径；只有成功结果进入缓存，工具定义、Schema 或运行模式变化会触发重新生成。该优化只减少重复生成/校验成功结果的次数，不代替宿主对工具参数的校验。
 - 流式分片让出只发生在已解码分片的边界，不改变模型输出内容，也不拆分超大的单个分片；是否让出取决于分片数量和距上次让出的时间，不按版本号判断。
 - Live Compact 三项分别记录当前实例最近一次查询的开关值。尚未读取或保存后尚未读取新值时显示待确认。重新打开页面可刷新状态。`compactStorage` 由 SQLite 侧读取并复用预编译语句；不减少 fsync，旧版 SQLite 仍保留原有 `compactRoutes` 路径。查询记录和版本文本不能证明性能收益。
@@ -141,7 +136,7 @@ npm test
 npm pack --ignore-scripts
 ```
 
-自动化测试覆盖原生 Loader、设置表单、开关、官方组合、清单一致性、故障回退与作用域隔离。当前验证使用隔离环境，并非部署后的性能承诺。发布版请通过受信任的 GitHub 发行包安装。本地包仅用于测试。
+自动化测试覆盖原生 Loader、设置表单、开关、官方组合、清单服务连续性、故障回退与原生历史重开。当前验证使用隔离环境，并非部署后的性能承诺。发布版请通过受信任的 GitHub 发行包安装。本地包仅用于测试。
 
 ## Live Compact 联测
 

@@ -134,10 +134,14 @@ export function installSearch(engine, enabled) {
   if (!host?.Engine || !(engine instanceof host.Engine) ||
       !["_observeStable", "_reconcile", "_requireDb", "_deleteSession", "_replaceLiveSession",
         "searchSessions", "searchEvents"].every(k => typeof engine[k] === "function")) return;
-  const cache = new WeakMap(), restorers = [], checks = [];
+  const restorers = [], checks = [];
+  let cache = new WeakMap();
+  const stop = () => { cache = undefined; restorers.forEach(restore => restore()); };
   for (const key of ["searchEvents", "searchSessions"]) {
     const original = engine[key], own = Object.getOwnPropertyDescriptor(engine, key);
     function search(request, ...args) {
+      const current = cache;
+      if (!current) return original.call(this, request, ...args);
       const local = key === "searchEvents" && enabled("searchLocal");
       const reuse = enabled("searchReuse"), batch = enabled("searchYield");
       if (!local && !reuse && !batch) return original.call(this, request, ...args);
@@ -146,22 +150,23 @@ export function installSearch(engine, enabled) {
       // Scope the observation to this invocation only, including while queued.
       // Native validation, serialization, transaction, query and cursors stay in charge.
       const receiver = new Proxy(this, { get(db, name) {
-        if (name === "_observeStable") return (indexed, signal) => observe(db, indexed, signal, target, reuse ? cache : null, batch);
+        if (name === "_observeStable") return (indexed, signal) => observe(db, indexed, signal, target, reuse ? current : null, batch);
         if (reuse && name === "_replaceLiveSession") return (...values) => replaceLive(db, ...values);
         return db[name];
       } });
       return original.call(receiver, request, ...args);
     }
-    engine[key] = search;
     const attached = () => Object.getOwnPropertyDescriptor(engine, key)?.value === search;
     checks.push(attached);
     restorers.push(() => {
       if (!attached()) return;
       if (own) Object.defineProperty(engine, key, own); else delete engine[key];
     });
+    try {
+      if ((own && !own.writable) || !Reflect.set(engine, key, search) || !attached()) return stop();
+    } catch { return stop(); }
   }
-  const stop = () => restorers.forEach(restore => restore());
-  stop.active = () => checks.every(check => check());
+  stop.active = () => !!cache && checks.every(check => check());
   return stop;
 }
 

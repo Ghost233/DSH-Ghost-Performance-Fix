@@ -1,6 +1,6 @@
 {
   "name": "dsh-ghost-performance-fix",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "description": "Personal opt-in performance fixes for DeepSeek Harness",
   "private": true,
   "license": "MIT",
@@ -13,8 +13,6 @@
   "exports": {
     ".": "./index.js",
     "./package.json": "./package.json",
-    "./inventory": "./inventory.js",
-    "./timeline": "./timeline.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./client": "./client.js"

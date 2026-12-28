@@ -83,9 +83,9 @@ test("search provider writes immediately and preserves unrelated drafts", async 
   outcome = "applied"; await toggle().onChange(false); assert.equal(toggle().checked,false);
   assert.deepEqual(calls, [false,true,true,true].map(value=>[provider.entryId,value]));
   writable=false; const locked=mount(scope,{},"zh",manager);locked();await new Promise(r=>setImmediate(r));
-  assert.equal(locked().switches[10].disabled,true);
+  assert.equal(locked().switches[keys.indexOf("searchLocal")].disabled,true);
   provider.moduleName="other";writable=true;const other=mount(scope,{},"zh",manager);other();await new Promise(r=>setImmediate(r));
-  assert.equal(other().switches.length,30);
+  assert.equal(other().switches.length,keys.length);
 });
 
 test("all switches describe risk and impact before enabling, in both locales", () => {
@@ -95,25 +95,20 @@ test("all switches describe risk and impact before enabling, in both locales", (
     const { nodes, switches } = mount(scope, null, locale)();
     const ids = nodes.filter(n => n.props?.id).map(n => n.props.id);
     assert.equal(new Set(ids).size, ids.length);
-    assert.equal(switches.length, 30);
+    assert.equal(switches.length, keys.length);
     for (const [i, control] of switches.entries()) {
       const [badge, description] = control.describedBy.split(" ");
       const tag = nodes.find(n => n.props?.id === badge);
       const info = nodes.find(n => n.props?.id === description).children[0].children[0];
       assert.equal(description, "ghost-performance-fix" + keys[i]);
       assert.ok(control.label && info.length > 20);
-      const restart = ["terminal", "gateway"].includes(keys[i]);
-      const label = locale === "zh" ? (restart ? "需重启" : "无需重启") : (restart ? "Restart required" : "No restart");
+      const label = locale === "zh" ? "无需重启" : "No restart";
       assert.equal(tag.children[0], label);
-      const medium = ["forkGuard", "forkStream", "statParallel", "listParallel", "memoryBudget", "memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "terminal", "toolSdk", "historyGuard", "compactRoutes", "searchLocal", "searchReuse"].includes(keys[i]);
-      const index = keys[i] === "gateway" ? 2 : medium ? 1 : 0;
+      const medium = ["forkGuard", "forkStream", "statParallel", "listParallel", "memoryBudget", "memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "toolSdk", "historyGuard", "compactRoutes", "searchLocal", "searchReuse"].includes(keys[i]);
+      const index = medium ? 1 : 0;
       const risk = (locale === "zh" ? ["低风险", "中风险", "高风险"] : ["Low risk", "Medium risk", "High risk"])[index];
       assert.equal(tag.props.style.background, ["#daf6ed", "#fff0cb", "#ffe3e8"][index]);
       assert.ok(tag.props["aria-label"].includes(risk) && tag.props.title.includes(label));
-      if (keys[i] === "gateway") {
-        assert.ok(tag.props.title.includes("Host"));
-        assert.match(info, /所有客户端.*重连|all clients.*reconnect/);
-      }
     }
   }
 });
@@ -146,7 +141,7 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
     const page = mount(scope, { nativeSearch: true, memory: {reused: 1, queued: 0, evicted: 0, heapMiB: 120, limitMiB: 500, calls: 2, maxMs: 34, maxWaitMs: 21, maxRunMs: 13, cached: 2, errors: 1, maxEvents: 3, maxHeapDeltaMiB: 19}, flags: base, targets }, locale)();
     assert.ok(page.text.includes(locale === "zh" ? "由 DSH 管理" : "Managed by DSH"));
     assert.ok(page.text.includes("120 / 500 MiB") && page.text.includes("34 ms") && page.text.includes("21 ms") && page.text.includes("19 MiB") && !page.text.includes("undefined"));
-    assert.deepEqual(page.switches.filter(x => x.disabled).map(x => x.label), page.switches.slice(10, 13).map(x => x.label));
+    assert.deepEqual(page.switches.filter(x => x.disabled).map(x => x.label), page.switches.filter((_,i)=>keys[i].startsWith("search")).map(x => x.label));
   }
   assert.match(first().text, /实际版本 未运行 · 验证版本 10\.3\.8/);
   for (const [i, key] of keys.entries()) {
@@ -155,7 +150,6 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
     page().click("放弃修改"); assert.equal(page().state.dirty, false);
     page().switches[i].onChange(true); await save(page); assert.deepEqual(user, { [key]: true });
     const reopened = view(); assert.equal(reopened().switches[i].checked, true);
-    if (["terminal", "gateway"].includes(key)) assert.match(reopened().text, /等待重启/);
     assert.match(reopened().text, /Live Compact 未运行/);
     reopened().switches[i].onChange(false); revision++; await save(reopened);
     assert.equal(reopened().state.failed, true); assert.equal(user[key], true);
@@ -163,7 +157,7 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
   }
 });
 
-test("owner-only status reads effective thresholds without exposing unrelated configuration", () => {
+test("owner-only status omits removed thresholds without exposing unrelated configuration", () => {
   let route;
   const entries = () => [{ options: { id: "typert-gateway" }, fiber: { uid: 1, effectiveConfig: { streamOutboxBytes: 262144, private: 123 } } }];
   registerStatus({ webServer: { register: r => { route = r; } }, get: () => ({ entries }) }, () => true);
@@ -171,7 +165,7 @@ test("owner-only status reads effective thresholds without exposing unrelated co
   const call = (method, kind) => route.handler({ method }, res, { principal: { kind } });
   call("GET", "guest"); assert.equal(res.statusCode, 403); assert.deepEqual(res.data, {});
   call("POST", "owner"); assert.equal(res.statusCode, 405);
-  call("GET", "owner"); assert.equal(res.data.flags.gateway, true); assert.equal(res.data.flags.terminal, null);
+  call("GET", "owner"); assert.ok(!("gateway" in res.data.flags || "terminal" in res.data.flags));
   assert.equal(res.data.flags.toolSdk, null); assert.equal(res.data.flags.streamYield, null);
   assert.equal(res.data.flags.compactCards, null); assert.equal(res.data.flags.compactStorage, null);
   assert.ok(!JSON.stringify(res.data).includes("private"));

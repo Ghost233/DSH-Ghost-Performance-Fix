@@ -38,11 +38,16 @@ export function setupHistory(ctx, enabled) {
       if (typeof target?.[key] !== "function") return;
       host.effect(() => {
         const descriptor = Object.getOwnPropertyDescriptor(target, key);
-        const wrapped = wrap(target[key]);
-        target[key] = wrapped;
+        const original = target[key];
+        // A later plugin can retain our function even after it takes over the slot.
+        let dispatch = wrap(original);
+        function wrapped(...args) { return dispatch.apply(this, args); }
+        if (descriptor && !descriptor.writable) return;
+        try { if (!Reflect.set(target, key, wrapped)) return; } catch { return; }
         const attached = () => target[key] === wrapped;
         for (const flag of flags) active.set(flag, attached);
         return () => {
+          dispatch = original;
           for (const flag of flags) if (active.get(flag) === attached) active.delete(flag);
           if (!attached()) return;
           if (descriptor) Object.defineProperty(target, key, descriptor);

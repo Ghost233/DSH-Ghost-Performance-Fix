@@ -79,13 +79,28 @@ export function setupMemory(ctx, enabled, usage) {
       const desc = Object.getOwnPropertyDescriptor(target, key), original = target[key];
       if (typeof original !== "function" || (desc ? !desc.writable : !Object.isExtensible(target))) return false;
       const wrapped = wrap(original);
-      function fn(...args) { return (disposed ? original : wrapped).apply(this, args); }
-      const active = () => Object.getOwnPropertyDescriptor(target, key)?.value === fn;
-      hooks.set(key, { active, install() {
-        Object.defineProperty(target, key, { ...(desc ?? { configurable:true, writable:true }), value:fn });
-      }, restore() {
-        if (!active()) return;
+      let installed;
+      const active = () => installed !== undefined && Object.getOwnPropertyDescriptor(target, key)?.value === installed;
+      function restore() {
+        const owned = active();
+        installed = undefined;
+        if (!owned) return;
         if (desc) Object.defineProperty(target, key, desc); else delete target[key];
+      }
+      function available() {
+        if (installed) return active();
+        const now = Object.getOwnPropertyDescriptor(target, key);
+        return desc ? now?.value === original && now.writable && now.configurable === desc.configurable && now.enumerable === desc.enumerable
+          : !now && target[key] === original && Object.isExtensible(target);
+      }
+      hooks.set(key, { active, available, restore, sync(wanted) {
+        if (!wanted) return restore();
+        if (installed) return;
+        // A detached reference must stay native even after the next activation.
+        installed = function fn(...args) {
+          return (!disposed && installed === fn ? wrapped : original).apply(this, args);
+        };
+        Object.defineProperty(target, key, { ...(desc ?? { configurable:true, writable:true }), value:installed });
       }});
       return true;
     }
@@ -157,14 +172,14 @@ export function setupMemory(ctx, enabled, usage) {
       })) return;
     }
     // Track only idle age. Never retain history in a second cache or walk event bodies.
-    const idle = new WeakMap();
+    let idle;
     function cachedEvents() {
       let count = 0;
       for (const entry of reader.cache.values()) count += entry.events?.length ?? 0;
       return count;
     }
     function trimEvents() {
-      if (!on("memoryBudget")) return;
+      if (!idle || !on("memoryBudget") || !active("read")) return;
       let count = cachedEvents();
       const now = Date.now();
       for (const [id, entry] of reader.cache) {
@@ -178,14 +193,16 @@ export function setupMemory(ctx, enabled, usage) {
     }
     if (!hook(reader, "read", original => function(id, options) {
       const read = () => original.call(this, id, options);
-      if (!on("memoryQueue") && !on("memoryStats") && !on("memoryBudget")) return read();
+      if (idle) {
+        const entry = reader.cache.get(id);
+        if (entry) idle.delete(entry);
+      }
+      if (!on("memoryQueue") && !on("memoryStats")) return read();
       const cancel = () => {
         throw new QueryError("session observation was aborted", "SESSION_QUERY_ABORTED", {cause: options.signal.reason});
       };
       const cold = !reader.ctx.sessions.get(id);
-      const entry = reader.cache.get(id);
-      if (entry) idle.delete(entry);
-      if (!cold || !entry || !on("memoryQueue") || !queue.busy() || typeof reader.loadSource !== "function") {
+      if (!cold || !reader.cache.has(id) || !on("memoryQueue") || !queue.busy() || typeof reader.loadSource !== "function") {
         return measure("observe", read, cold, options?.signal, cancel);
       }
       // Native read owns stat, identity, revision, projection and lease checks.
@@ -218,17 +235,17 @@ export function setupMemory(ctx, enabled, usage) {
     })) return;
     function trim() {
       try {
-        if (disposed || failed || !active("evictPastCapacity") || !reader.cache.size) return;
+        if (disposed || failed || !reader.cache.size) return;
         trimEvents();
-        if (reader.cache.size > budget()) reader.evictPastCapacity();
+        if (active("evictPastCapacity") && reader.cache.size > budget()) reader.evictPastCapacity();
       } catch { failed = true; }
     }
     function report() {
       const reads = methods.every(active), allReads = reads && active("read");
       const cache = !failed && active("evictPastCapacity");
       const flags = { memoryCopy: reads, memoryQueue: allReads, memoryStats: allReads,
-        memoryBudget: cache, memoryCache: cache, memoryPressure: cache };
-      for (const key of memoryKeys) flags[key] = flags[key] ? on(key) : null;
+        memoryBudget: !failed && active("read"), memoryCache: cache, memoryPressure: cache };
+      for (const key of memoryKeys) flags[key] = !on(key) ? false : flags[key] ? true : null;
       if (!on("memoryStats")) return {flags};
       const stats = { heapMiB:mib(heap()), limitMiB:mib(limit), cached:reader.cache.size,
         reused, queued, evicted, fastHits, cachedEvents:cachedEvents(), counters:structuredClone(counters) };
@@ -239,15 +256,31 @@ export function setupMemory(ctx, enabled, usage) {
       }
       return { flags, stats };
     }
-    try {
-      for (const hook of hooks.values()) hook.install();
-      timer = setInterval(trim, 5000);
-      timer.unref();
-      scope.on("loader/volatile-update", () => queueMicrotask(trim), {global:true});
-      current = report;
-      queueMicrotask(trim);
-      return dispose;
-    } catch { dispose(); }
+    function sync() {
+      if (disposed) return;
+      try {
+        const allReads = on("memoryQueue") || on("memoryStats");
+        const read = hooks.get("read"), eviction = hooks.get("evictPastCapacity");
+        const events = on("memoryBudget") && read.available();
+        const adaptive = (on("memoryCache") || on("memoryPressure")) && eviction.available();
+        // Avoid a partial queue when another plugin owns any of the read methods.
+        const reads = (allReads || on("memoryCopy")) && methods.every(k => hooks.get(k).available())
+          && (!allReads || read.available());
+        for (const key of methods) hooks.get(key).sync(reads);
+        read.sync((reads && allReads) || events);
+        eviction.sync(adaptive);
+        idle = events ? idle ?? new WeakMap() : undefined;
+        if (adaptive || events) {
+          timer ??= setInterval(trim, 5000).unref();
+          queueMicrotask(trim);
+        } else {
+          clearInterval(timer); timer = undefined;
+        }
+      } catch { dispose(); }
+    }
+    scope.on("loader/volatile-update", sync, {global:true});
+    current = report; sync();
+    return dispose;
   }));
   return () => current?.() ?? { flags: Object.fromEntries(memoryKeys.map(k => [k, null])) };
 }

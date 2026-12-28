@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     const { SettingsFormModel, SettingsForm, Switch } = require("@deepseek-ai/dsh-client-ui-primitives");
     const ns = "ghost-performance-fix";
     const groups = [
-      { id: "dsh", keys: ["inventory", "configuration", "timeline", "terminal", "gateway", "toolSdk", "streamYield"] },
+      { id: "dsh", keys: ["configuration", "toolSdk", "streamYield"] },
       { id: "history", keys: ["historyOpen","historyOlder","historyGuard"] },
       { id: "search", keys: ["searchLocal","searchReuse","searchYield"] },
       { id: "liveCompact", keys: ["compactCards", "compactRoutes", "compactStorage"] },
@@ -16,10 +16,9 @@ window.__ModuleLoader__.load({
     ];
     const keys = groups.flatMap(group => group.keys);
     const risks = {
-      inventory: "low", configuration: "low", timeline: "low", streamYield: "low", historyOpen: "low", historyOlder: "low", compactCards: "low", compactStorage: "low",
-      terminal: "medium", toolSdk: "medium", historyGuard: "medium", compactRoutes: "medium",
+      configuration: "low", streamYield: "low", historyOpen: "low", historyOlder: "low", compactCards: "low", compactStorage: "low",
+      toolSdk: "medium", historyGuard: "medium", compactRoutes: "medium",
       searchLocal: "medium", searchReuse: "medium", searchYield: "low",
-      gateway: "high",
       memoryCopy: "medium", memoryQueue: "medium", memoryCache: "medium", memoryPressure: "medium", memoryStats: "low", memoryBudget: "medium",
       listBatch: "low", listParallel: "medium", statParallel: "medium",
       forkGuard: "medium", forkStream: "medium", forkSingle: "low", forkYield: "low", forkStats: "low",
@@ -27,20 +26,11 @@ window.__ModuleLoader__.load({
     const badgeColors = {
       low: { color: "#105c48", background: "#daf6ed" },
       medium: { color: "#804600", background: "#fff0cb" },
-      high: { color: "#a01932", background: "#ffe3e8" },
     };
     const zh = {
-      low: "低风险", medium: "中风险", high: "高风险",
-      inventory: "后台读取插件清单",
-      inventoryInfo: "把图标、语言包和插件信息交给后台线程读取，减少界面卡顿。首次启动线程会多占一些内存。",
+      low: "低风险", medium: "中风险",
       configuration: "复用同一批设置查询",
       configurationInfo: "同一批查询只合成一次配置，减少重复计算。批内读取共用同一份结果，下一批会重新读取。",
-      timeline: "缓存 Timeline 界面语言",
-      timelineInfo: "直接读取当前语言，避免合成全部配置。旧环境回退缓存最多 1 秒。",
-      terminal: "降低终端进程探测频率",
-      terminalInfo: "把前台进程探测间隔从 1 秒延长到 2 秒，降低空闲开销。终端可能稍晚识别命令结束。",
-      gateway: "网关发送背压",
-      gatewayInfo: "把发送队列的等待阈值从 1 MiB 降至 256 KiB，减少积压，但可能降低吞吐量。启停整个优化插件若触发网关重载，所有客户端都会断开并重连。",
       toolSdk: "复用工具 SDK 声明",
       toolSdkInfo: "工具定义不变时复用已生成的声明，减少重复计算。每个注册表仅缓存最近一份，占用额外内存，工具参数仍会校验。",
       streamYield: "分批处理流式输出",
@@ -116,7 +106,7 @@ window.__ModuleLoader__.load({
       compat: "兼容",
       unchecked: "兼容性未确认",
       missing: "Live Compact 未运行",
-      restart: "需重启", restartDetail: "需重启 Host",
+      restart: "需重启",
       pending: "等待重启 Host",
       live: "无需重启",
       waiting: "待 Live Compact 读取此开关",
@@ -124,17 +114,9 @@ window.__ModuleLoader__.load({
       no: "未生效",
     };
     const en = {
-      low: "Low risk", medium: "Medium risk", high: "High risk",
-      inventory: "Load the plugin list in the background",
-      inventoryInfo: "A worker reads icons, translations and metadata to keep the interface responsive. Starting it uses extra memory.",
+      low: "Low risk", medium: "Medium risk",
       configuration: "Reuse settings within a batch",
       configurationInfo: "Compose settings once to reduce repeated work. Reads share one snapshot until the next batch.",
-      timeline: "Cache the Timeline language",
-      timelineInfo: "Read the live locale directly. Older environments may cache it for one second.",
-      terminal: "Check terminal processes less often",
-      terminalInfo: "Check every two seconds instead of every second to reduce idle work. The terminal may detect command completion later.",
-      gateway: "Gateway backpressure",
-      gatewayInfo: "Lower the queue threshold from 1 MiB to 256 KiB to reduce backlog. Throughput may drop. If toggling the entire plugin reloads the gateway, all clients disconnect and reconnect.",
       toolSdk: "Reuse tool SDK declarations",
       toolSdkInfo: "Reuse generated declarations for unchanged tools. Each registry retains only its last render. Argument validation stays active.",
       streamYield: "Yield during streaming",
@@ -210,7 +192,7 @@ window.__ModuleLoader__.load({
       compat: "Compatible",
       unchecked: "Compatibility unknown",
       missing: "Live Compact inactive",
-      restart: "Restart required", restartDetail: "Restart required for the Host",
+      restart: "Restart required",
       pending: "Restart pending",
       live: "No restart",
       waiting: "Waiting for Live Compact to read this option",
@@ -280,17 +262,14 @@ window.__ModuleLoader__.load({
         const immediate = key === "disableSearch";
         const native = (provider || status?.nativeSearch) && key.startsWith("search");
         const compact = key.startsWith("compact");
-        const restart = key === "gateway" || key === "terminal";
         const active = status?.flags?.[key];
         const saved = state.saved[key];
-        const pending = restart && typeof active === "boolean" && active !== saved;
         const missing = compact && status?.compactRunning === false;
         const compatible = typeof active === "boolean";
         const effect = active == null ? "unknown" : active ? "on" : saved ? "no" : "off";
         const labels = compact && status?.compactRunning != null
           ? [t(missing ? "missing" : compatible ? "read" : "waiting"), t(effect)]
           : [t(compatible ? "compat" : "unchecked"), t(effect)];
-        if (pending) labels.push(t("pending"));
         if (key === "toolSdk" && status?.sdk && active) labels.push(`${t("sdkHits")} ${status.sdk.hits}`, `${t("sdkMisses")} ${status.sdk.misses}`, `${t("sdkBypass")} ${status.sdk.bypass}`);
         if (immediate) {
           const phase = provider.fiberPhase;
@@ -298,8 +277,8 @@ window.__ModuleLoader__.load({
             provider.enabled && phase === "active" ? "searchRunning" : !provider.enabled && phase === null ? "searchStopped" : "unknown")));
         }
         const risk = immediate ? "medium" : risks[key];
-        const requirement = t(restart || (immediate && notice === "pending") ? "restart" : "live");
-        const details = t(risk) + " · " + (restart ? t("restartDetail") : requirement);
+        const requirement = t(immediate && notice === "pending" ? "restart" : "live");
+        const details = t(risk) + " · " + requirement;
         const description = ns + key;
         const badge = description + "-risk";
         return h("div", { key, style: { ...line, alignItems: "flex-start", padding: "14px 0", borderTop: "1px solid color-mix(in srgb,currentColor 12%,transparent)" } },

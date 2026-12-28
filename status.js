@@ -6,7 +6,7 @@ import { hostVersion as version } from "./runtime.js";
 // Display labels. The fork adapter separately checks its private API version.
 export const verifiedVersions = { fork: "0.4.0-rc.1", listing: "0.4.0-rc.1", memory: "0.4.0-rc.1", dsh: "0.4.0-rc.1", history: "0.4.0-rc.1", search: "0.4.0-rc.1", liveCompact: "10.3.8" };
 export const groups = [
-  { id: "dsh", name: "DeepSeek Harness", keys: ["inventory", "configuration", "timeline", "terminal", "gateway", "toolSdk", "streamYield"] },
+  { id: "dsh", name: "DeepSeek Harness", keys: ["configuration", "toolSdk", "streamYield"] },
   { id: "history", name: "DeepSeek Harness · Session history", keys: ["historyOpen","historyOlder","historyGuard"] },
   { id: "search", name: "DeepSeek Harness · Session search", keys: ["searchLocal","searchReuse","searchYield"] },
   { id: "liveCompact", name: "Live Compact SQLite", keys: ["compactCards", "compactRoutes", "compactStorage"] },
@@ -38,10 +38,6 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
   function lastRead(key) {
     return running && observed.get(key) === enabled(key) ? observed.get(key) : null;
   }
-  function threshold(id, key, on, off) {
-    const value = active(id)?.fiber.effectiveConfig?.[key];
-    return value === on ? true : value === off ? false : null;
-  }
   const snapshot = memory();
   const discovery = listing();
   const forks = fork();
@@ -49,11 +45,7 @@ export function readStatus(ctx, enabled, observed = new Map(), history = () => n
     ...Object.fromEntries(memoryKeys.map(k => [k, snapshot.flags?.[k] ?? null])),
     ...Object.fromEntries(listKeys.map(k => [k, discovery.flags?.[k] ?? null])),
     ...Object.fromEntries(forkKeys.map(k => [k, forks.flags?.[k] ?? null])),
-    inventory: active("ghost-performance-inventory") ? enabled("inventory") : null,
     configuration: active("settings") ? enabled("configuration") : null,
-    timeline: active("timeline-experimental") && active("ghost-performance-locale") ? enabled("timeline") : null,
-    terminal: threshold("optional-terminal-panel", "probeIntervalMs", 2000, 1000),
-    gateway: threshold("typert-gateway", "streamOutboxBytes", 262144, 1048576),
     toolSdk: (sdk ? sdk.active() : active("tool-registry-ptc")) ? enabled("toolSdk") : null,
     streamYield: active("llm") ? enabled("streamYield") : null,
     historyOpen: history("historyOpen"),

@@ -57,6 +57,27 @@ test("Cordis attach, independent paging, unchanged repair, incremental delivery 
   assert.equal(web.follow,follow);assert.equal(history.events,events);assert.equal(status("historyGuard"),null);
 });
 
+test("read-only history controller stays native",async t=>{
+  const ctx=new Context();t.after(()=>ctx.fiber.dispose());
+  const history=Object.freeze({async events(){return 42}});
+  ctx.provide("sessionController",{historyController:history});
+  const status=setupHistory(ctx,()=>true);await new Promise(r=>setImmediate(r));
+  assert.equal(status("historyOlder"),null);assert.equal(await history.events(),42);
+});
+
+test("later wrapper keeps its own method but cannot keep Fix paging after disposal", async () => {
+  const ctx = new Context();
+  const frame = snapshot([message(7,"中".repeat(1500000)),message(8)]);
+  const history = {async events(){return frame}};
+  ctx.provide("sessionController",{historyController:history});
+  setupHistory(ctx,()=>true);await new Promise(r=>setImmediate(r));
+  const retained=history.events;
+  const later=history.events=(...args)=>retained(...args);
+  const request={beforeSeq:9,turnWindow:{minMessages:50,minTurns:2}};
+  assert.equal((await later(request)).records.length,1);
+  await ctx.fiber.dispose();assert.equal(history.events,later);
+  assert.equal((await later(request)).records.length,2);
+});
 test("oversized live item ends just its own subscription and releases upstream", async () => {
   const ctx = new Context();
   let closed = 0;

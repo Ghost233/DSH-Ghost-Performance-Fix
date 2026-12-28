@@ -5,7 +5,11 @@ import { setupMemory } from "../memory.js";
 const { SqliteSessionQueryEngine } = await import(resolveHost("dsh-session-query-sqlite"));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function fixture(t, usage) {
-  const ctx = new Context(), flags = new Set(), live = new Map();
+  const ctx = new Context(), live = new Map();
+  const flags = new class extends Set {
+    add(key) { super.add(key); ctx.emit("loader/volatile-update"); return this; }
+    clear() { super.clear(); ctx.emit("loader/volatile-update"); }
+  }();
   const header = id => ({ version: 4, id, createdAt: 1, cwd: "/sample", isSeeded: false });
   const events = Object.freeze(Array.from({length: 12}, (_, seq) => Object.freeze({
     type: "tool/call", seq, time: seq + 1, data: Object.freeze({ name: "test", arguments: "private" + seq }),
@@ -234,4 +238,42 @@ test("idle event budget excludes pinned and recently used snapshots, then trims 
   assert.deepEqual([...db._observations.cache.keys()],["p","b"]);
   pinned[Symbol.dispose](); await trim();assert.equal(db._observations.cache.size,2);
   t.mock.timers.tick(31000);await trim();assert.equal(status().stats.cachedEvents,30000);
+});
+
+test("disposal drains queued reads and new native reads remain independent",async t=>{
+  const {db,flags,store,fiber,ready}=fixture(t);await ready();flags.add("memoryQueue");
+  let unblock;const open=store.open, started=[];
+  store.open=async id=>{started.push(id);if(id==="b")await new Promise(r=>unblock=r);return open(id)};
+  const read=id=>db.observeSession(id,{projectionMode:"none"});
+  const first=read("b");await tick();const queued=read("c");await tick();
+  assert.deepEqual(started,["b"]);await fiber.dispose();
+  try { const fresh=await read("d");fresh[Symbol.dispose]();assert.deepEqual(started,["b","d"]); }
+  finally { unblock(); }
+  for(const lease of await Promise.all([first,queued])) lease[Symbol.dispose]();
+  assert.deepEqual(started,["b","d","c"]);
+});
+
+test("later owner is never overwritten by memory reactivation",async t=>{
+  const {db,ready,flags}=fixture(t);const status=await ready();flags.add("memoryCopy");
+  const retained=db._readEvent;const later=db._readEvent=function(...args){return retained.apply(this,args)};
+  flags.clear();flags.add("memoryCopy");flags.add("memoryStats");
+  assert.equal(db._readEvent,later);assert.equal(status().flags.memoryCopy,null);
+  assert.equal(Object.hasOwn(db,"readSession"),false);
+  assert.equal(Object.hasOwn(db._observations,"read"),false);
+  assert.equal((await db.readEvent({sessionId:"a",seq:1})).target.seq,1);
+  assert.equal(status().stats?.reused??0,0);
+});
+
+test("one trim timer only while cache policy is enabled",async t=>{
+  const intervals=new Set(),set=setInterval,clear=clearInterval;
+  t.mock.method(globalThis,"setInterval",(fn,ms,...args)=>{
+    const id=set(fn,ms,...args);if(ms===5000)intervals.add(id);return id;
+  });
+  t.mock.method(globalThis,"clearInterval",id=>{intervals.delete(id);clear(id)});
+  const {flags,ready,fiber}=fixture(t);await ready();assert.equal(intervals.size,0);
+  flags.add("memoryStats");assert.equal(intervals.size,0);
+  flags.add("memoryBudget");flags.add("memoryCache");assert.equal(intervals.size,1);
+  flags.clear();assert.equal(intervals.size,0);
+  flags.add("memoryPressure");assert.equal(intervals.size,1);
+  await fiber.dispose();assert.equal(intervals.size,0);
 });

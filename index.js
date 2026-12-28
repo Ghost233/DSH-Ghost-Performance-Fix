@@ -13,11 +13,7 @@ import { setupStream } from "./stream.js";
 
 export const name = "ghost-performance-fix";
 export const Config = Schema.object({
-  inventory: Schema.boolean().default(false).description("插件清单 · 将语言包读取移入后台线程").volatile(),
   configuration: Schema.boolean().default(false).description("设置配置 · 同一同步调用批次复用配置合成").volatile(),
-  timeline: Schema.boolean().default(false).description("Timeline · 复用界面语言，直接读取动态偏好，回退缓存 1 秒").volatile(),
-  terminal: Schema.boolean().default(false).description("终端 · 降低前台进程探测频率（重启后生效）").volatile(),
-  gateway: Schema.boolean().default(false).description("网关 · 缩小流式发送积压阈值（重启后生效）").volatile(),
   toolSdk: Schema.boolean().default(false).description("工具 SDK · 相同工具定义复用已校验的 TypeScript 声明").volatile(),
   streamYield: Schema.boolean().default(false).description("流式输出 · 大量连续分片时分批让出事件循环").volatile(),
   historyOpen: Schema.boolean().default(false).description("会话与历史传输 · 首屏历史智能分页").volatile(),
@@ -66,6 +62,7 @@ export function setupConfigReads(ctx, enabled) {
           return (...args) => { invalidate(); return value.apply(target, args); };
         }
         return () => {
+          if (!enabled("configuration")) { invalidate(); return target.configuration(); }
           if (!snapshot || snapshot.caller !== caller) {
             snapshot = { caller, rows: target.configuration() };
             queueMicrotask(invalidate);
@@ -78,7 +75,9 @@ export function setupConfigReads(ctx, enabled) {
 }
 
 export function apply(ctx, config) {
-  const enabled = key => config[key]?.get() === true;
+  let disposed = false;
+  ctx.effect(() => () => { disposed = true; });
+  const enabled = key => !disposed && config[key]?.get?.() === true;
   // A status request must never confirm its own reads.
   const observed = new Map();
   ctx.on("internal/plugin", fiber => {
