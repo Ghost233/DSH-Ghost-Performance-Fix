@@ -85,7 +85,7 @@ test("search provider writes immediately and preserves unrelated drafts", async 
   writable=false; const locked=mount(scope,{},"zh",manager);locked();await new Promise(r=>setImmediate(r));
   assert.equal(locked().switches[10].disabled,true);
   provider.moduleName="other";writable=true;const other=mount(scope,{},"zh",manager);other();await new Promise(r=>setImmediate(r));
-  assert.equal(other().switches.length,25);
+  assert.equal(other().switches.length,30);
 });
 
 test("all switches describe risk and impact before enabling, in both locales", () => {
@@ -95,7 +95,7 @@ test("all switches describe risk and impact before enabling, in both locales", (
     const { nodes, switches } = mount(scope, null, locale)();
     const ids = nodes.filter(n => n.props?.id).map(n => n.props.id);
     assert.equal(new Set(ids).size, ids.length);
-    assert.equal(switches.length, 25);
+    assert.equal(switches.length, 30);
     for (const [i, control] of switches.entries()) {
       const [badge, description] = control.describedBy.split(" ");
       const tag = nodes.find(n => n.props?.id === badge);
@@ -105,7 +105,7 @@ test("all switches describe risk and impact before enabling, in both locales", (
       const restart = ["terminal", "gateway"].includes(keys[i]);
       const label = locale === "zh" ? (restart ? "需重启" : "无需重启") : (restart ? "Restart required" : "No restart");
       assert.equal(tag.children[0], label);
-      const medium = ["statParallel", "listParallel", "memoryBudget", "memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "terminal", "toolSdk", "historyGuard", "compactRoutes", "searchLocal", "searchReuse"].includes(keys[i]);
+      const medium = ["forkGuard", "forkStream", "statParallel", "listParallel", "memoryBudget", "memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "terminal", "toolSdk", "historyGuard", "compactRoutes", "searchLocal", "searchReuse"].includes(keys[i]);
       const index = keys[i] === "gateway" ? 2 : medium ? 1 : 0;
       const risk = (locale === "zh" ? ["低风险", "中风险", "高风险"] : ["Low risk", "Medium risk", "High risk"])[index];
       assert.equal(tag.props.style.background, ["#daf6ed", "#fff0cb", "#ffe3e8"][index]);

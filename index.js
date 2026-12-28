@@ -2,6 +2,7 @@ import { setupHistory } from "./history.js";
 import { setupSearch } from "./search.js";
 import { setupMemory } from "./memory.js";
 import { setupListing } from "./listing.js";
+import { setupFork } from "./fork.js";
 import { Schema } from "./runtime.js";
 import { registerStatus } from "./status.js";
 import { cardMatcher, memoText, providerInputs } from "./compact.js";
@@ -37,6 +38,11 @@ export const Config = Schema.object({
   listBatch: Schema.boolean().default(false).description("会话列表 · 合并同批列表扫描").volatile(),
   listParallel: Schema.boolean().default(false).description("会话列表 · 并行读取列表目录").volatile(),
   statParallel: Schema.boolean().default(false).description("会话列表 · 并行定位冷会话").volatile(),
+  forkGuard: Schema.boolean().default(false).description("会话分叉 · 分叉内存保护").volatile(),
+  forkStream: Schema.boolean().default(false).description("会话分叉 · 分叉流式写入").volatile(),
+  forkSingle: Schema.boolean().default(false).description("会话分叉 · 限制同时分叉").volatile(),
+  forkYield: Schema.boolean().default(false).description("会话分叉 · 分叉时让出主线程").volatile(),
+  forkStats: Schema.boolean().default(false).description("会话分叉 · 记录分叉开销").volatile(),
 });
 
 // Restrict reuse to the synchronous SettingsForms.describe path. Never cache edits
@@ -96,5 +102,6 @@ export function apply(ctx, config) {
   const search = setupSearch(ctx, enabled);
   const memory = setupMemory(ctx, enabled);
   const listing = setupListing(ctx, enabled);
-  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history, search, memory, sdk, listing));
+  const fork = setupFork(ctx, enabled);
+  ctx.inject(["webServer"], host => registerStatus(host, enabled, observed, history, search, memory, sdk, listing, fork));
 }

@@ -8,7 +8,7 @@
 
 在 0.4.0-rc.1 上停用 `session-search-sqlite` 会停止后台预热和全文索引更新。侧栏内容搜索、`session_search` 和 `session_event_search` 将不可用。普通列表、历史读取、事件追溯和已有索引保留。旧版三项搜索优化仍只读。关闭此开关或在官方插件管理器重新启用该组件即可恢复，可能触发补建索引。如显示等待重启，请按宿主提示处理。
 
-**Disable session full-text search** changes the native provider immediately and independently of the 25 preferences. Disabling it stops startup indexing, sidebar content search and agent full-text searches. History, tracing and existing indexes remain. Turn the switch off or enable the provider in DSH to resume indexing.
+**Disable session full-text search** changes the native provider immediately and independently of the 30 preferences. Disabling it stops startup indexing, sidebar content search and agent full-text searches. History, tracing and existing indexes remain. Turn the switch off or enable the provider in DSH to resume indexing.
 
 ## 1.1.0 兼容性
 
@@ -18,11 +18,11 @@ When DSH provides sessionSearch, it manages search indexing. Legacy preferences 
 
 ## 开关与支持版本
 
-在 DSH 的「插件 → Ghost 性能优化 → 设置」中勾选需要的项目并保存。**25 项默认全部关闭**。1.0.5 新增首屏分页、历史翻页和超限保护。取消勾选再保存即可独立关闭。建议每次只改一项，用相近负载检查效果。
+在 DSH 的「插件 → Ghost 性能优化 → 设置」中勾选需要的项目并保存。**30 项默认全部关闭**。1.0.5 新增首屏分页、历史翻页和超限保护。取消勾选再保存即可独立关闭。建议每次只改一项，用相近负载检查效果。
 
 1.0.7 起，标题旁的标签写明「需重启」或「无需重启」。终端探测和网关背压需重启 Host，其余选项按各自的调用时机生效。绿色、黄色、红色依次表示低、中、高风险。悬停或使用读屏可查看等级。副标题说明优化内容及影响。启停整包若触发网关重载，所有客户端都会断开并重连。
 
-从 1.0.1 起，开关直接显示在「包含的组件」上方。自 1.0.4 起，设置按实际目标分组：**DeepSeek Harness**、**DeepSeek Harness · 会话与历史传输**（1.0.5 新增）、**DeepSeek Harness · 会话搜索**（1.0.8 新增）、**Live Compact SQLite** 与 **DeepSeek Harness · 会话内存**（1.1.1 新增）。每组标题显示实际版本与验证版本：实际版本在运行时从宿主或当前运行的组件包读取；验证版本是本包联测使用的版本。**版本仅用于展示和核对，不参与开关、路由或启用判断；实际版本与验证版本不同不会自动关闭任何优化。**
+从 1.0.1 起，开关直接显示在「包含的组件」上方。自 1.0.4 起，设置按实际目标分组：**DeepSeek Harness**、**DeepSeek Harness · 会话与历史传输**（1.0.5 新增）、**DeepSeek Harness · 会话搜索**（1.0.8 新增）、**Live Compact SQLite** 与 **DeepSeek Harness · 会话内存**（1.1.1 新增）。每组标题显示实际版本与验证版本：实际版本在运行时从宿主或当前运行的组件包读取；验证版本是本包联测使用的版本。分叉适配依赖内部写入接口，仅在下方明确列出的宿主版本上挂载。
 
 放弃修改会撤销草稿，恢复默认会清除所有分组的用户覆盖，点击保存才会写入。组件开关控制服务生命周期，日常调优请使用上方表单。运行状态由所有者打开页面或保存时读取，无法确认时显示未知；未运行的 Live Compact 显示「未运行」。
 
@@ -55,6 +55,22 @@ When DSH provides sessionSearch, it manages search indexing. Legacy preferences 
 | 会话列表与定位 / 合并同批列表扫描 `listBatch` | 1.1.4 | 0.4.0-rc.1 | dsh-session-persistence-jsonl 0.4.0-rc.1 | 同时请求列表时只扫描一次目录。扫描开始后新请求独立读取，不跨请求保留结果。 | 无需重启 |
 | 会话列表与定位 / 并行读取列表目录 `listParallel` | 1.1.4 | 0.4.0-rc.1 | dsh-session-persistence-jsonl 0.4.0-rc.1 | 将默认扫描并发从 3 提升至 8。可能增加瞬时磁盘负载，非默认并发保持不变。 | 无需重启 |
 | 会话列表与定位 / 并行定位冷会话 `statParallel` | 1.1.4 | 0.4.0-rc.1 | dsh-session-persistence-jsonl 0.4.0-rc.1 | 查询历史位置时每批最多检查 4 个项目。仍校验重复 ID 和目录格式，可能增加瞬时读盘。 | 无需重启 |
+| 会话分叉 / 分叉内存保护 `forkGuard` | 1.1.6 | 0.4.0-rc.1 | Session Controller + JSONL v4 | 按父日志大小和事件数估算内存。余量不足时拒绝分叉，可能拦截原本能成功的请求。 | 无需重启 |
+| 会话分叉 / 分叉流式写入 `forkStream` | 1.1.6 | 0.4.0-rc.1 | Session Controller + JSONL v4 | 分批编码和压缩继承事件，降低写入峰值。可能增加耗时和磁盘用量。 | 无需重启 |
+| 会话分叉 / 限制同时分叉 `forkSingle` | 1.1.6 | 0.4.0-rc.1 | Session Controller + JSONL v4 | 同一 Host 一次仅允许一个会话分叉。其他分叉请求需稍后重试。 | 无需重启 |
+| 会话分叉 / 分叉时让出主线程 `forkYield` | 1.1.6 | 0.4.0-rc.1 | Session Controller + JSONL v4 | 选定分叉位置后让其他任务运行。配合流式写入时每批也会让出，可能延长分叉时间。 | 无需重启 |
+| 会话分叉 / 记录分叉开销 `forkStats` | 1.1.6 | 0.4.0-rc.1 | Session Controller + JSONL v4 | 统计成功、失败和拦截次数，显示最近一次未拦截分叉的事件、批次、耗时和进程堆采样峰值。 | 无需重启 |
+
+## 会话分叉（1.1.6）
+
+仅在 DSH 0.4.0-rc.1 的原生 Session Controller 与 JSONL v4 上启用这些适配。使用内部方法，升级后若版本或接口不匹配则不挂载。各项默认关闭，保存后对下一次控制器分叉生效。普通追加和其他插件直接创建的会话不走这个入口。
+
+- 保护先根据父文件估算，Zstandard 文件按 24 倍、未压缩按 4 倍预留。加载后按预计继承事件每条 16 KiB 再检查一次。两次各自额外保留 1 GiB 或堆上限的 20%，取较小值。系数是保守估算，可能拒绝能成功的请求，也无法保证不耗尽内存。早期切点也要先读取父日志。
+- 同时限制开启时，已有分叉期间拒绝新请求，不积压队列。流式写入按 256 条或约 2 MiB 切批，单条事件不拆分。保留原生编码、压缩校验、锁、同步及原子发布。捕获写入失败时只清理本次临时文件，进程异常退出可能留下未发布文件。
+- 只减少首次写入阶段的拼接与压缩峰值。父日志加载、事件快照和重放仍可能阻塞。让出主线程在规划后生效，启用流式写入时也会在批次之间生效。统计显示进程堆的阶段采样最大值，不代表分叉独占内存。
+
+**Session forks** (DSH 0.4.0-rc.1 only). Five opt-in controls cover estimated heap headroom, streamed atomic writes, concurrent fork rejection, event-loop yields and process heap samples. Guard estimates can over- or underestimate costs. Native loading, validation and snapshots still use memory.
+
 
 ## 会话列表与定位（1.1.4）
 

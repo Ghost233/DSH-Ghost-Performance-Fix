@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({
       { id: "liveCompact", keys: ["compactCards", "compactRoutes", "compactStorage"] },
       { id: "memory", keys: ["memoryCopy","memoryQueue","memoryCache","memoryPressure","memoryStats","memoryBudget"] },
       { id: "listing", keys: ["listBatch","listParallel","statParallel"] },
+      { id: "fork", keys: ["forkGuard","forkStream","forkSingle","forkYield","forkStats"] },
     ];
     const keys = groups.flatMap(group => group.keys);
     const risks = {
@@ -21,6 +22,7 @@ window.__ModuleLoader__.load({
       gateway: "high",
       memoryCopy: "medium", memoryQueue: "medium", memoryCache: "medium", memoryPressure: "medium", memoryStats: "low", memoryBudget: "medium",
       listBatch: "low", listParallel: "medium", statParallel: "medium",
+      forkGuard: "medium", forkStream: "medium", forkSingle: "low", forkYield: "low", forkStats: "low",
     };
     const badgeColors = {
       low: { color: "#105c48", background: "#daf6ed" },
@@ -77,6 +79,12 @@ window.__ModuleLoader__.load({
       memoryStats: "记录读取开销",
       memoryBudget: "限制空闲快照事件数", memoryBudgetInfo: "冷缓存超过 5 万条事件时，优先移出空闲至少 30 秒且无人使用的旧快照。再次打开可能需要读盘。",
       listing: "DeepSeek Harness · 会话列表与定位",
+      fork: "DeepSeek Harness · 会话分叉", forkCounts: "成功 / 失败 / 拦截", forkMetrics: "事件 / 批次", forkHeap: "采样堆峰值",
+      forkGuard: "分叉内存保护", forkGuardInfo: "按父日志大小和事件数估算内存。余量不足时拒绝分叉，可能拦截原本能成功的请求。",
+      forkStream: "分叉流式写入", forkStreamInfo: "分批编码和压缩继承事件，降低写入峰值。可能增加耗时和磁盘用量。",
+      forkSingle: "限制同时分叉", forkSingleInfo: "同一 Host 一次仅允许一个会话分叉。其他分叉请求需稍后重试。",
+      forkYield: "分叉时让出主线程", forkYieldInfo: "选定分叉位置后让其他任务运行。配合流式写入时每批也会让出，可能延长分叉时间。",
+      forkStats: "记录分叉开销", forkStatsInfo: "统计成功、失败和拦截次数，显示最近一次未拦截分叉的事件、批次、耗时和进程堆采样峰值。",
       listBatch: "合并同批列表扫描", listBatchInfo: "同时请求列表时只扫描一次目录。扫描开始后新请求独立读取，不跨请求保留结果。",
       listParallel: "并行读取列表目录", listParallelInfo: "将默认扫描并发从 3 提升至 8。可能增加瞬时磁盘负载，非默认并发保持不变。",
       statParallel: "并行定位冷会话", statParallelInfo: "查询历史位置时每批最多检查 4 个项目。仍校验重复 ID 和目录格式，可能增加瞬时读盘。",
@@ -165,6 +173,12 @@ window.__ModuleLoader__.load({
       memoryStats: "Measure read costs",
       memoryBudget: "Limit idle snapshot events", memoryBudgetInfo: "Above 50,000 cached events, drop old unpinned snapshots idle for 30 seconds or more. Reopening may read from disk.",
       listing: "DeepSeek Harness · Session discovery",
+      fork: "DeepSeek Harness · Session forks", forkCounts: "Completed / failed / blocked", forkMetrics: "Events / batches", forkHeap: "Sampled peak heap",
+      forkGuard: "Guard fork memory", forkGuardInfo: "Estimate heap from parent size and event count. May reject forks that would fit.",
+      forkStream: "Stream fork writes", forkStreamInfo: "Encode inherited events in batches to reduce peak memory. May use more time and disk space.",
+      forkSingle: "Limit concurrent forks", forkSingleInfo: "Allow one session fork per Host. Retry other forks after it finishes.",
+      forkYield: "Yield during forks", forkYieldInfo: "Yield after planning and between streamed batches. Forks may take longer.",
+      forkStats: "Measure fork costs", forkStatsInfo: "Count results and sample process heap at fork stages. The last unblocked attempt supplies timing and batch counts.",
       listBatch: "Combine simultaneous scans", listBatchInfo: "Share discovery before a scan starts. Later requests still scan for changes.",
       listParallel: "Parallelize list reads", listParallelInfo: "Raise default scan concurrency from 3 to 8. Disk activity may rise. Other limits are preserved.",
       statParallel: "Locate cold sessions in parallel", statParallelInfo: "Check up to four projects at a time for metadata reads. Duplicate and format checks remain. Disk activity may rise.",
@@ -253,6 +267,7 @@ window.__ModuleLoader__.load({
       }
       const line = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 };
       const button = { border: "1px solid color-mix(in srgb,currentColor 25%,transparent)", borderRadius: 8, padding: "6px 12px", fontSize: 13 };
+      const forks = status?.fork;
       function versionLabel(id) {
         const target = status?.targets?.find(item => item.id === id) ?? (id !== "liveCompact"
           ? { actualVersion: status?.version, verifiedVersion: null }
@@ -313,6 +328,8 @@ window.__ModuleLoader__.load({
               h("h4", { id: ns + group.id, style: { fontSize: 15, fontWeight: 650, margin: 0 } }, t(group.id)),
               h("span", { style: { fontSize: 12, overflowWrap: "anywhere" } }, versionLabel(group.id))),
             group.id === "memory" && status?.memory?.calls != null ? memorySummary(status.memory, t) : null,
+            group.id === "fork" && forks && status.flags?.forkStats ? h("div", { style: { padding: "10px 14px 0", fontSize: 13, lineHeight: 1.7 } },
+              `${t("forkCounts")} ${forks.completed} / ${forks.failed} / ${forks.blocked} · ${t("forkMetrics")} ${forks.events} / ${forks.batches} · ${forks.ms} ms · ${t("forkHeap")} ${forks.peakMiB} MiB`) : null,
             group.id === "listing" && status?.listing ? h("div", { style: { padding: "10px 14px 0", fontSize: 13, lineHeight: 1.7 } },
               `${t("scans")} ${status.listing.scans} · ${t("joined")} ${status.listing.joined} · ${t("lookups")} ${status.listing.lookups} · ${t("width")} ${status.listing.concurrency ?? t("unknown")}`) : null,
             h("div", { style: { padding: "0 14px" } }, group.id === "search" && provider ? row("disableSearch") : null, ...group.keys.map(row)))),
