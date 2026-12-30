@@ -13,7 +13,7 @@ const compress = promisify(zstdCompress);
 const checksum = { params: { [constants.ZSTD_c_checksumFlag]: 1 } };
 const raw = value => value?.[Symbol.for("cordis.original")] ?? value;
 const host = await (async () => {
-  if (hostVersion !== "0.4.0-rc.1" && hostVersion !== "0.4.0-rc.2") return;
+  if (!["0.4.0-rc.1", "0.4.0-rc.2", "0.4.1-alpha.1"].includes(hostVersion)) return;
   try {
     const { JsonlSessionPersistence: Store } = await import(resolveHost("dsh-session-persistence-jsonl"));
     const { RemoteError } = await import(resolveHost("dsh-typert-protocol"));

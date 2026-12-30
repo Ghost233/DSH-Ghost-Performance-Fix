@@ -155,7 +155,7 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
     assert.ok(page.text.includes("120 / 500 MiB") && page.text.includes("34 ms") && page.text.includes("21 ms") && page.text.includes("19 MiB") && !page.text.includes("undefined"));
     assert.ok(page.switches.every(control => !control.disabled));
   }
-  assert.match(first().text, /实际版本 未运行 · 验证版本 10\.4\.5/);
+  assert.ok(first().text.includes(`实际版本 未运行 · 验证版本 ${verifiedVersions.liveCompact}`));
   for (const [i, key] of keys.entries()) {
     const page = view(); assert.equal(page().switches.length, keys.length);
     page().switches[i].onChange(true); assert.equal(page().state.dirty, true);
@@ -241,11 +241,11 @@ test("status groups targets with actual and verified versions without gating swi
   assert.equal(status.compactVersion, "10.99.0-test");
   assert.equal(dsh.actualVersion, hostVersion);
   assert.equal(dsh.verifiedVersion, verifiedVersions.dsh);
-  assert.deepEqual(pkg.engines.dsh.split(" || "), ["0.4.0-alpha.1", "0.4.0-rc.1", "0.4.0-rc.2"]);
-  assert.equal(dsh.verifiedVersion, "0.4.0-rc.2");
+  assert.deepEqual(pkg.engines.dsh.split(" || "), ["0.4.0-alpha.1", "0.4.0-rc.1", "0.4.0-rc.2", "0.4.1-alpha.1"]);
+  assert.equal(dsh.verifiedVersion, "0.4.1-alpha.1");
   assert.ok(dsh.keys.includes("toolSdk") && dsh.keys.includes("streamYield"));
   assert.equal(compact.actualVersion, "10.99.0-test");
-  assert.equal(compact.verifiedVersion, "10.4.5");
+  assert.equal(compact.verifiedVersion, "10.4.6");
   assert.equal(compact.running, true);
   assert.deepEqual(compact.keys, ["compactCards", "compactRoutes", "compactStorage"]);
   assert.deepEqual(calls, [["dsh-live-compact", "file:///profile/package.json"]]);

@@ -4,8 +4,8 @@ import { forkKeys } from "./fork.js";
 import { hostVersion as version } from "./runtime.js";
 
 // Display labels. The fork adapter separately checks its private API version.
-const verifiedDsh = "0.4.0-rc.2";
-export const verifiedVersions = { fork: verifiedDsh, listing: verifiedDsh, memory: verifiedDsh, dsh: verifiedDsh, history: verifiedDsh, search: verifiedDsh, liveCompact: "10.4.5" };
+const verifiedDsh = "0.4.1-alpha.1";
+export const verifiedVersions = { fork: verifiedDsh, listing: verifiedDsh, memory: verifiedDsh, dsh: verifiedDsh, history: verifiedDsh, search: verifiedDsh, liveCompact: "10.4.6" };
 export const groups = [
   { id: "dsh", name: "DeepSeek Harness", keys: ["toolSdk", "streamYield"] },
   { id: "history", name: "DeepSeek Harness · Session history", keys: ["historyOpen","historyOlder","historyGuard"] },
