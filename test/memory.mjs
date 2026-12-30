@@ -225,6 +225,98 @@ test("a validated cached observation passes a blocked open; stale revisions stil
   assert.equal(early,true);assert.deepEqual(calls,["cached","slow","cached"]);
   assert.equal(status().stats.fastHits,1);
 });
+async function budgetFixture(t) {
+  const f = fixture(t), status = await f.ready();
+  t.mock.timers.enable({apis:["Date"], now:100000});
+  const cache = f.db._observations.cache;
+  const add = (key, events) => cache.set(key, {refs:0, events});
+  const trim = async () => { f.ctx.emit("loader/volatile-update"); await tick(); };
+  const expire = async () => { await trim(); t.mock.timers.tick(31000); await trim(); };
+  for (const key of ["memoryCache", "memoryPressure", "memoryBudget"]) f.flags.add(key);
+  return {cache, add, expire, status, flags:f.flags};
+}
+
+test("a single large output is not multiplied across a cold log", async t => {
+  const {cache, add, expire} = await budgetFixture(t);
+  for (const pos of [9998, 9999]) {
+    const events = Array(10000).fill({text:"ok"});
+    events[pos] = {text:"x".repeat(1024 * 1024)};
+    add(pos, Object.freeze(events));
+  }
+  await expire();
+  assert.equal(cache.size, 2);
+});
+
+test("long arrays sample across the tail without enumerating indices", async t => {
+  const {cache, add, expire} = await budgetFixture(t);
+  let reads = 0, scans = 0;
+  const data = new Proxy(Array(5000).fill("中".repeat(40), 256), {
+    ownKeys(target) { scans++; return Reflect.ownKeys(target); },
+    get(target, key) { if (key !== "length") reads++; return target[key]; },
+  });
+  add("wide", Object.freeze(Array(1000).fill({data})));
+  await expire();
+  assert.equal(scans, 0);
+  assert.ok(reads > 0 && reads <= 64 * 32);
+  assert.equal(cache.has("wide"), false);
+});
+
+test("nested arrays share one snapshot visit budget and reuse the estimate", async t => {
+  const {add, expire} = await budgetFixture(t);
+  let reads = 0;
+  const nested = (value) => new Proxy(Array(100).fill(value), {
+    get(target, key) { if (key !== "length") reads++; return target[key]; },
+  });
+  add("nested", Object.freeze(Array(100).fill(nested(nested(nested(1))))));
+  await expire();
+  assert.ok(reads > 0 && reads <= 8192);
+  const first = reads;
+  await expire();
+  assert.equal(reads, first);
+});
+
+test("binary views use byte length, not numeric property enumeration", async t => {
+  const {cache, add, expire} = await budgetFixture(t);
+  const buffer = Buffer.alloc(128 * 1024);
+  add("binary", Object.freeze(Array(3000).fill({buffer})));
+  await expire();
+  assert.equal(cache.has("binary"), false);
+});
+
+test("malformed entries cannot disable other policies or block valid eviction", async t => {
+  const {cache, add, expire, status, flags} = await budgetFixture(t);
+  flags.add("memoryStats");
+  cache.set("unreadable", {refs:0, get events() { throw new Error("unavailable"); }});
+  add("wrong", "not an event array");
+  add("throws", [{get data() { throw new Error("invalid field"); }}]);
+  add("valid", Object.freeze(Array(6000).fill({text:"x".repeat(32768)})));
+  await expire();
+  for (const key of ["memoryCache", "memoryPressure", "memoryBudget"]) assert.equal(status().flags[key], true);
+  assert.equal(status().stats.cachedEvents, 1);
+  assert.equal(cache.has("valid"), false);
+  assert.ok(cache.has("wrong") && cache.has("throws"));
+});
+
+test("byte budget trims large idle logs below the event limit and protects active leases", async t => {
+  const {db,ctx,flags,store,ready} = fixture(t); await ready();
+  t.mock.timers.enable({apis:["Date"],now:100000});
+  const open = store.open;
+  const large = Object.freeze({data:{text:"x".repeat(32768)}});
+  store.open = async id => ({...await open(id), snapshotEvents: () =>
+    Object.freeze(Array.from({length: 3000}, () => large))});
+  const read = id => db.observeSession(id, {projectionMode:"none"});
+  const trim = async () => { ctx.emit("loader/volatile-update"); await tick(); };
+  flags.add("memoryBudget");
+  const pinned = await read("p");
+  (await read("cold"))[Symbol.dispose]();
+  await trim(); t.mock.timers.tick(29000); await trim();
+  assert.equal(db._observations.cache.size, 2);
+  t.mock.timers.tick(2000); await trim();
+  assert.deepEqual([...db._observations.cache.keys()], ["p"]);
+  pinned[Symbol.dispose](); await trim(); t.mock.timers.tick(31000); await trim();
+  assert.equal(db._observations.cache.size, 1);
+});
+
 test("idle event budget excludes pinned and recently used snapshots, then trims oldest", async t=>{
   const {db,ctx,flags,store,ready}=fixture(t);const status=await ready();
   t.mock.timers.enable({apis:["Date"],now:100000});

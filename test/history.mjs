@@ -6,6 +6,19 @@ const bytes = x => Buffer.byteLength(JSON.stringify(x));
 const message = (seq, text = "中") => ({ type: "event", event: { seq, type: "assistant/message", surfaceOp: "append", text } });
 const snapshot = records => ({ type: "snapshot", header: {}, records, cursor: records.at(-1).event.seq, hasMore: false, projections: { asOfSeq: 8 }, assistantStream: {revision: 3} });
 
+test("small wire pages skip serialization, custom encodings and escapes keep exact limits", t => {
+  assert.throws(() => windowPage(null), TypeError);
+  assert.throws(() => windowPage({}), TypeError);
+  const frame = snapshot([message(0, "中文🙂".repeat(500))]);
+  const stringify = t.mock.method(JSON, "stringify");
+  assert.equal(windowPage(frame), frame);
+  assert.equal(stringify.mock.callCount(), 0);
+  frame.records[0].event.text = "\u0000\n\"\ud800".repeat(50);
+  assert.throws(() => windowPage(frame, Infinity, bytes(frame) - 1), /limit/);
+  frame.records[0].event.text = { toJSON: () => "x".repeat(50000) };
+  assert.throws(() => windowPage(frame, Infinity, 4096), /limit/);
+});
+
 test("UTF-8 budgets preserve the full append source group, cursor and projection", () => {
   const records = [message(5, "中".repeat(100)), { type: "event", event: { type: "tool/result", seq: 6 } }, message(7), message(8)];
   records[2].event.sourceEventSeqs = [6];
@@ -78,6 +91,19 @@ test("later wrapper keeps its own method but cannot keep Fix paging after dispos
   await ctx.fiber.dispose();assert.equal(history.events,later);
   assert.equal((await later(request)).records.length,2);
 });
+test("guard skips serialization for small live frames and falls back for complex frames", async t => {
+  const ctx = new Context(); t.after(() => ctx.fiber.dispose());
+  const web = {async *follow(request) { yield request.frame; }};
+  setupHistory(ctx, key => key === "historyGuard");
+  ctx.provide("sessionController", {webController:web}); await new Promise(r => setImmediate(r));
+  const open = frame => Array.fromAsync(web.follow({assistantStream:true,frame}));
+  const small = {type:"delta", data:"小帧"}, complex = {type:"delta", data:Array(5000).fill(1)};
+  const stringify = t.mock.method(JSON, "stringify");
+  for (const frame of [small, complex]) assert.equal((await open(frame))[0], frame);
+  const inputs = stringify.mock.calls.map(call => call.arguments[0]);
+  assert.ok(!inputs.includes(small) && inputs.includes(complex));
+});
+
 test("oversized live item ends just its own subscription and releases upstream", async () => {
   const ctx = new Context();
   let closed = 0;

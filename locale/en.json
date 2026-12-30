@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Ghost Performance Fix",
-    "description": "Personal project. Includes targeted search, live index reuse and cooperative indexing. Includes session history paging and oversized stream protection. Fixes are grouped by actual target, such as DeepSeek Harness and Live Compact SQLite, with actual and verified versions shown for reference only; versions never control switches. Live Compact status follows observed switch reads."
+    "description": "Personal project. Offers session history paging, oversized message protection, cold cache management and fork optimizations. You can independently disable session full-text search. Settings show installed and tested versions of DeepSeek Harness and Live Compact SQLite. Fork optimizations require a compatible host version and API."
   }
 }

@@ -38,7 +38,7 @@ test("native inventory survives Fix activation, disablement, and removal during 
   const loader=ctx.get("loader");
   const native=[{insert:[{id:"plugin-inventory",name:"@deepseek-ai/dsh-host-plugin-inventory"}]}];
   const patch=loadOverlayPatches("dsh",join(dir,"cordis.patch.yml"));
-  const legacy=[{id:"ghost-performance-fix",config:{inventory:true,timeline:true,terminal:true,gateway:true,configuration:true}}];
+  const legacy=[{id:"ghost-performance-fix",config:{inventory:true,timeline:true,terminal:true,gateway:true,configuration:true,searchLocal:true,searchReuse:true,searchYield:true,toolSdk:true}}];
   const load=async layers=>{await loader.root.update(composeEntries(layers));await loader.await()};
   const inventory=()=>ctx.get("pluginInventory")[Symbol.for("cordis.original")];
   await load([native]);
@@ -46,8 +46,8 @@ test("native inventory survives Fix activation, disablement, and removal during 
   await load([native,patch,legacy]);
   assert.ok(inventory()===original);
   const fix=ctx.get("ghostPerformanceFix");
-  assert.equal(fix.enabled("configuration"),true);
-  for(const key of ["inventory","timeline","terminal","gateway"]) assert.equal(fix.enabled(key),false);
+  assert.equal(fix.enabled("toolSdk"),true);
+  for(const key of ["inventory","timeline","terminal","gateway","configuration","searchLocal","searchReuse","searchYield"]) assert.equal(fix.enabled(key),false);
   const entry=loader.resolve("ghost-performance-fix");
   await entry.update({disabled:true});await loader.await();
   assert.ok(inventory()===original);
@@ -62,7 +62,7 @@ test("native inventory survives Fix activation, disablement, and removal during 
   assert.equal(ctx.get("ghostPerformanceFix"),undefined);
 });
 
-test("official SettingsForms sees all switches and reuses only synchronous reads", async t => {
+test("official SettingsForms sees all switches and keeps native configuration reads", async t => {
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   const dir = dirname(import.meta.dirname);
@@ -79,21 +79,21 @@ test("official SettingsForms sees all switches and reuses only synchronous reads
     return [{entry:loader.resolve("ghost-performance-fix"),inherited:{},override:{}}];
   }});
   await loader.root.update([
-    {id:"ghost-performance-fix",name:pathToFileURL(join(dir,"index.js")).href,config:{configuration:true,inventory:true,timeline:true,terminal:true,gateway:true}},
+    {id:"ghost-performance-fix",name:pathToFileURL(join(dir,"index.js")).href,config:{configuration:true,searchLocal:true,searchReuse:true,searchYield:true,toolSdk:true,inventory:true,timeline:true,terminal:true,gateway:true}},
     {id:"settings",name:"@deepseek-ai/dsh-settings",disabled:{__jsExpr:"!ctx.get('profileContext')"}},
   ]);
   await loader.await();
   assert.equal(loader.resolve("settings").disabled, false);
-  assert.equal(readStatus(ctx, ctx.get("ghostPerformanceFix").enabled).flags.configuration, true);
+  assert.equal(readStatus(ctx, ctx.get("ghostPerformanceFix").enabled).flags.configuration, undefined);
   const read=()=>ctx.get("settings").describe({redactSecrets:true})[0];
   const before=reads;
   const form=read();
   assert.equal(form.ns,"ghost-performance-fix");
   assert.equal(Object.keys(form.value).length,Object.keys(Config({})).length);
-  assert.equal(form.value.configuration,true);
+  assert.equal(form.value.toolSdk,true);
   assert.equal("gateway" in form.value || "terminal" in form.value || "inventory" in form.value || "timeline" in form.value,false);
-  read(); assert.equal(reads-before,1);
-  await Promise.resolve(); read(); assert.equal(reads-before,2);
+  read(); assert.equal(reads-before,2);
+  await Promise.resolve(); read(); assert.equal(reads-before,3);
 });
 
 test("Loader changes only the required memory methods and restores native ownership", async t=>{

@@ -6,9 +6,9 @@ window.__ModuleLoader__.load({
     const { SettingsFormModel, SettingsForm, Switch } = require("@deepseek-ai/dsh-client-ui-primitives");
     const ns = "ghost-performance-fix";
     const groups = [
-      { id: "dsh", keys: ["configuration", "toolSdk", "streamYield"] },
+      { id: "dsh", keys: ["toolSdk", "streamYield"] },
       { id: "history", keys: ["historyOpen","historyOlder","historyGuard"] },
-      { id: "search", keys: ["searchLocal","searchReuse","searchYield"] },
+      { id: "search", keys: [] },
       { id: "liveCompact", keys: ["compactCards", "compactRoutes", "compactStorage"] },
       { id: "memory", keys: ["memoryCopy","memoryQueue","memoryCache","memoryPressure","memoryStats","memoryBudget"] },
       { id: "listing", keys: ["listBatch","listParallel","statParallel"] },
@@ -16,9 +16,8 @@ window.__ModuleLoader__.load({
     ];
     const keys = groups.flatMap(group => group.keys);
     const risks = {
-      configuration: "low", streamYield: "low", historyOpen: "low", historyOlder: "low", compactCards: "low", compactStorage: "low",
+      streamYield: "low", historyOpen: "low", historyOlder: "low", compactCards: "low", compactStorage: "low",
       toolSdk: "medium", historyGuard: "medium", compactRoutes: "medium",
-      searchLocal: "medium", searchReuse: "medium", searchYield: "low",
       memoryCopy: "medium", memoryQueue: "medium", memoryCache: "medium", memoryPressure: "medium", memoryStats: "low", memoryBudget: "medium",
       listBatch: "low", listParallel: "medium", statParallel: "medium",
       forkGuard: "medium", forkStream: "medium", forkSingle: "low", forkYield: "low", forkStats: "low",
@@ -29,8 +28,6 @@ window.__ModuleLoader__.load({
     };
     const zh = {
       low: "低风险", medium: "中风险",
-      configuration: "复用同一批设置查询",
-      configurationInfo: "同一批查询只合成一次配置，减少重复计算。批内读取共用同一份结果，下一批会重新读取。",
       toolSdk: "复用工具 SDK 声明",
       toolSdkInfo: "工具定义不变时复用已生成的声明，减少重复计算。每个注册表仅缓存最近一份，占用额外内存，工具参数仍会校验。",
       streamYield: "分批处理流式输出",
@@ -45,12 +42,6 @@ window.__ModuleLoader__.load({
       search: "DeepSeek Harness · 会话搜索",
       disableSearch: "停用会话全文搜索", disableSearchInfo: "立即保存。停止后台建索引、侧栏内容搜索和 Agent 会话及事件搜索。保留历史和已有索引，恢复搜索时可能补建索引。",
       searchStopped: "索引服务已停用", searchRunning: "索引服务运行中", switchFailed: "切换失败，请重新打开设置核对状态。",
-      searchLocal: "单会话局部索引",
-      searchLocalInfo: "搜索会话内事件时只核对目标历史，减少无关读取。首次搜索仍可能加载目标日志，跨会话搜索仍需全局核对。",
-      searchReuse: "复用活跃会话索引",
-      searchReuseInfo: "跳过未变化的会话，普通追加只写新增索引行。历史替换仍会重建该会话索引，可能短暂占用主线程。",
-      searchYield: "分批处理搜索索引",
-      searchYieldInfo: "分批核对历史，让界面请求有机会先执行。搜索可能稍慢，单次日志解析和数据库提交仍可能短暂停顿。",
       compactCards: "加快历史卡片匹配",
       compactCardsInfo: "生成卡片时复用文本和行索引，减少重复扫描。处理长文本时会临时占用更多内存。",
       compactRoutes: "复用模型路由配置",
@@ -67,7 +58,7 @@ window.__ModuleLoader__.load({
       memoryPressure: "高内存时释放空闲快照",
       memoryPressureInfo: "堆占用达到上限的 85% 时释放未使用的冷快照。下次读取可能较慢，不强制垃圾回收。",
       memoryStats: "记录读取开销",
-      memoryBudget: "限制空闲快照事件数", memoryBudgetInfo: "冷缓存超过 5 万条事件时，优先移出空闲至少 30 秒且无人使用的旧快照。再次打开可能需要读盘。",
+      memoryBudget: "限制空闲快照内存", memoryBudgetInfo: "冷缓存估算超过 256 MiB 或超过 5 万条事件时，移出空闲至少 30 秒且无人使用的旧快照。抽样有误差，重新打开可能需要读盘。",
       listing: "DeepSeek Harness · 会话列表与定位",
       fork: "DeepSeek Harness · 会话分叉", forkCounts: "成功 / 失败 / 拦截", forkMetrics: "事件 / 批次", forkHeap: "采样堆峰值",
       forkGuard: "分叉内存保护", forkGuardInfo: "按父日志大小和事件数估算内存。余量不足时拒绝分叉，可能拦截原本能成功的请求。",
@@ -101,7 +92,6 @@ window.__ModuleLoader__.load({
       saved: "已保存",
       on: "已生效",
       off: "未开启",
-      native: "由 DSH 管理", nativeInfo: "已保留原设置。此开关仅控制旧搜索引擎，不影响当前搜索。",
       unknown: "状态未知",
       compat: "兼容",
       unchecked: "兼容性未确认",
@@ -115,8 +105,6 @@ window.__ModuleLoader__.load({
     };
     const en = {
       low: "Low risk", medium: "Medium risk",
-      configuration: "Reuse settings within a batch",
-      configurationInfo: "Compose settings once to reduce repeated work. Reads share one snapshot until the next batch.",
       toolSdk: "Reuse tool SDK declarations",
       toolSdkInfo: "Reuse generated declarations for unchanged tools. Each registry retains only its last render. Argument validation stays active.",
       streamYield: "Yield during streaming",
@@ -131,12 +119,6 @@ window.__ModuleLoader__.load({
       search: "DeepSeek Harness · Session search",
       disableSearch: "Disable session full-text search", disableSearchInfo: "Saves immediately. Stops background indexing, sidebar content search and agent session and event searches. History and indexes are kept. Restoring search may resume indexing.",
       searchStopped: "Index service disabled", searchRunning: "Index service running", switchFailed: "Switch failed. Reopen settings to check the current state.",
-      searchLocal: "Index the requested session only",
-      searchLocalInfo: "Limit event search to the requested history. Cold reads may load its log. Cross-session search still checks all sessions.",
-      searchReuse: "Reuse live session indexes",
-      searchReuseInfo: "Skip unchanged sessions and index appended rows where safe. Replacing history still rebuilds that session and may briefly block other work.",
-      searchYield: "Yield during indexing",
-      searchYieldInfo: "Give other requests time between indexing batches. Searches can take longer. Parsing one log or committing a transaction can still pause the Host.",
       compactCards: "Speed up history card matching",
       compactCardsInfo: "Reuse text and line indexes to avoid repeated scans. Long inputs require extra temporary memory.",
       compactRoutes: "Reuse model routing settings",
@@ -153,7 +135,7 @@ window.__ModuleLoader__.load({
       memoryPressure: "Release idle snapshots under pressure",
       memoryPressureInfo: "At 85% heap usage, drop unpinned cold snapshots. Reopening can be slower. No forced GC.",
       memoryStats: "Measure read costs",
-      memoryBudget: "Limit idle snapshot events", memoryBudgetInfo: "Above 50,000 cached events, drop old unpinned snapshots idle for 30 seconds or more. Reopening may read from disk.",
+      memoryBudget: "Limit idle snapshot memory", memoryBudgetInfo: "Above an estimated 256 MiB or 50,000 events, drop unpinned snapshots idle for at least 30 seconds. Sampling is approximate. Reopening may read from disk.",
       listing: "DeepSeek Harness · Session discovery",
       fork: "DeepSeek Harness · Session forks", forkCounts: "Completed / failed / blocked", forkMetrics: "Events / batches", forkHeap: "Sampled peak heap",
       forkGuard: "Guard fork memory", forkGuardInfo: "Estimate heap from parent size and event count. May reject forks that would fit.",
@@ -187,7 +169,6 @@ window.__ModuleLoader__.load({
       saved: "Saved",
       on: "Active",
       off: "Off",
-      native: "Managed by DSH", nativeInfo: "Preference retained. This switch only affects the legacy search engine.",
       unknown: "Status unknown",
       compat: "Compatible",
       unchecked: "Compatibility unknown",
@@ -260,7 +241,6 @@ window.__ModuleLoader__.load({
       }
       function row(key) {
         const immediate = key === "disableSearch";
-        const native = (provider || status?.nativeSearch) && key.startsWith("search");
         const compact = key.startsWith("compact");
         const active = status?.flags?.[key];
         const saved = state.saved[key];
@@ -289,18 +269,18 @@ window.__ModuleLoader__.load({
                 style: { ...badgeColors[risk], fontSize: 12, fontWeight: 600,
                 lineHeight: "20px", padding: "0 7px", borderRadius: 6, whiteSpace: "nowrap" } }, requirement)),
             h("div", { id: description, style: { marginTop: 4 } },
-              h("div", { style: { fontSize: 13 } }, t(native ? "nativeInfo" : key + "Info")),
-              h("div", { role: immediate ? "status" : undefined, style: { fontSize: 12, opacity: .78, marginTop: 4 } }, native ? t("native") : labels.join(" · ")))),
+              h("div", { style: { fontSize: 13 } }, t(key + "Info")),
+              h("div", { role: immediate ? "status" : undefined, style: { fontSize: 12, opacity: .78, marginTop: 4 } }, labels.join(" · ")))),
           h(Switch, { label: t(key), describedBy: badge + " " + description,
             checked: immediate ? !provider.enabled : state.values[key],
-            disabled: disabled || !!native || (immediate && (!!provider.readOnlyReason || notice === "saving")),
+            disabled: disabled || (immediate && (!!provider.readOnlyReason || notice === "saving")),
             onChange: immediate ? toggleSearch : next => props.edit(key, String(next)) }));
       }
       return h(SettingsForm, { state, onSave: props.save, onDiscard: props.discard,
         labels: Object.fromEntries(["save", "saving", "saveFailed", "readOnly", "unavailable"].map(k => [k, t(k)])) },
         h("div", { id: ns },
           h("div", { style: { ...line, flexWrap: "wrap", marginBottom: 12 } }, h("strong", null, t("title"))),
-          ...groups.map(group => h("section", { key: group.id, "aria-labelledby": ns + group.id,
+          ...groups.filter(group => group.id !== "search" || provider).map(group => h("section", { key: group.id, "aria-labelledby": ns + group.id,
             style: { margin: "16px 0", border: "1px solid color-mix(in srgb,currentColor 16%,transparent)", borderRadius: 12, overflow: "hidden" } },
             h("div", { style: { ...line, flexWrap: "wrap", padding: "12px 14px", gap: 6,
               background: group.id === "search" ? "color-mix(in srgb,#df9620 14%,transparent)" : group.id === "history" ? "color-mix(in srgb,#8862df 12%,transparent)" : group.id === "dsh" ? "color-mix(in srgb,#4e83ec 12%,transparent)" : "color-mix(in srgb,#13aa88 12%,transparent)" } },

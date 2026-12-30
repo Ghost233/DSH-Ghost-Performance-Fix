@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Ghost 性能优化",
-    "description": "个人项目。支持单会话局部索引、活跃索引复用与分批搜索。支持会话首屏、历史翻页和超大消息保护。各项优化按 DeepSeek Harness 与 Live Compact SQLite 等实际目标分组，分别显示实际版本与验证版本；版本仅作展示，不控制开关。Live Compact 各项按实际读取情况显示状态。"
+    "description": "个人项目。提供会话历史分页、超大消息保护、冷缓存管理和分叉优化。可独立停用会话全文搜索。设置页显示 DeepSeek Harness 与 Live Compact SQLite 的实际版本和验证版本。分叉优化仅在兼容的宿主版本和接口上启用。"
   }
 }

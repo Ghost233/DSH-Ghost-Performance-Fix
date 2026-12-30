@@ -46,6 +46,59 @@ function serial(onWait) {
   return queue;
 }
 
+// Estimate immutable event snapshots without retaining them or serializing payloads.
+const snapshotBytes = new WeakMap();
+const MAX_EVENTS = 64, MAX_ARRAY_ITEMS = 32, MAX_VISITS = 8192;
+const CACHE_BYTES = 256 * 1024 * 1024;
+
+// Keep every observed value, but exclude the largest from the mean applied
+// to unseen items. A single unusual suffix must not represent the whole log.
+function sampleBytes(items, count, measure) {
+  const length = items.length;
+  let sum = 0, largest = 0;
+  for (let i = 0; i < count; i++) {
+    const index = count === 1 ? 0 : Math.floor(i * (length - 1) / (count - 1));
+    const bytes = measure(items[index]);
+    sum += bytes;
+    largest = Math.max(largest, bytes);
+  }
+  return count < 2 ? sum : sum + (length - count) * (sum - largest) / (count - 1);
+}
+
+function estimateBytes(events) {
+  if (!events.length) return 0;
+  if (snapshotBytes.has(events)) return snapshotBytes.get(events);
+  const count = Math.min(events.length, MAX_EVENTS);
+  const perEvent = Math.min(256, Math.floor(MAX_VISITS / count));
+  let remaining;
+  function size(value, depth) {
+    if (typeof value === "string") return 16 + 2 * value.length;
+    if (!value || typeof value !== "object") return 8;
+    if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return 32 + value.byteLength;
+    if (depth >= 12 || remaining <= 0) return 32;
+    if (Array.isArray(value)) {
+      const samples = Math.min(value.length, MAX_ARRAY_ITEMS, remaining);
+      // Reserve one visit for each sibling before descending into nested arrays.
+      remaining -= samples;
+      return 32 + 8 * value.length + sampleBytes(value, samples, item => size(item, depth + 1));
+    }
+    let bytes = 32;
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue;
+      remaining--;
+      bytes += 16 + size(value[key], depth + 1);
+      if (remaining <= 0) break;
+    }
+    return bytes;
+  }
+  const bytes = Math.ceil(sampleBytes(events, count, event => {
+    remaining = perEvent - 1;
+    return size(event, 0);
+  }));
+  snapshotBytes.set(events, bytes);
+  return bytes;
+}
+
 // Lower capacity immediately, but require a five-point drop before growing.
 const thresholds = [0.50, 0.65, 0.75, 0.85];
 const capacities = [5, 3, 2, 1, 0];
@@ -171,23 +224,45 @@ export function setupMemory(ctx, enabled, usage) {
         return measure(key, () => original.apply(receiver, args));
       })) return;
     }
-    // Track only idle age. Never retain history in a second cache or walk event bodies.
+    // Idle ages and size estimates never keep a snapshot alive.
     let idle;
     function cachedEvents() {
       let count = 0;
-      for (const entry of reader.cache.values()) count += entry.events?.length ?? 0;
+      for (const entry of reader.cache.values()) {
+        try {
+          const events = entry.events;
+          if (Array.isArray(events)) count += events.length;
+        } catch { /* Skip unavailable snapshots in diagnostics too. */ }
+      }
       return count;
     }
     function trimEvents() {
       if (!idle || !on("memoryBudget") || !active("read")) return;
-      let count = cachedEvents();
-      const now = Date.now();
+      let count = 0, bytes = 0;
+      const measured = [];
       for (const [id, entry] of reader.cache) {
+        try {
+          const events = entry.events;
+          if (!Array.isArray(events)) continue;
+          const size = estimateBytes(events);
+          measured.push({id, entry, size, count: events.length});
+          count += events.length;
+          bytes += size;
+        } catch {
+          // Leave an unreadable entry to native eviction without disabling other policies.
+          idle.delete(entry);
+        }
+      }
+      const now = Date.now();
+      for (const item of measured) {
+        const {id, entry} = item;
         if (entry.refs !== 0) { idle.delete(entry); continue; }
         if (!idle.has(entry)) idle.set(entry, now);
-        if (count <= 50000 || now - idle.get(entry) < 30000 || !Array.isArray(entry.events)) continue;
+        if ((count <= 50000 && bytes <= CACHE_BYTES) || now - idle.get(entry) < 30000) continue;
+        if (reader.cache.get(id) !== entry) continue;
         reader.cache.delete(id);
-        count -= entry.events.length;
+        count -= item.count;
+        bytes -= item.size;
         if (on("memoryStats")) evicted++;
       }
     }

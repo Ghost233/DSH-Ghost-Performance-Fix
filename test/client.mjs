@@ -58,6 +58,18 @@ function mount(scope, status, locale = "zh", manager) {
 }
 
 
+test("package descriptions point to the independent full-text switch", () => {
+  for (const [locale, current, retired] of [
+    ["zh", /停用会话全文搜索/, /局部索引|活跃索引复用|分批搜索/],
+    ["en", /disable session full-text search/i, /targeted search|live index reuse|cooperative indexing/i],
+  ]) {
+    const file = new URL(`../locale/${locale}.json`, import.meta.url);
+    const {meta} = JSON.parse(readFileSync(file, "utf8"));
+    assert.match(meta.description, current);
+    assert.doesNotMatch(meta.description, retired);
+  }
+});
+
 test("search provider writes immediately and preserves unrelated drafts", async () => {
   const calls = []; let writable = true, outcome = "applied";
   const scope = { subscribe: () => () => {}, getSnapshot: () => ({ status: "ready", writable, revision: 1, user: {}, base: {}, value: {} }) };
@@ -75,7 +87,8 @@ test("search provider writes immediately and preserves unrelated drafts", async 
   view().switches[0].onChange(true);
   await toggle().onChange(true);
   assert.equal(toggle().checked,true); assert.equal(view().state.dirty,true);
-  assert.equal(view().switches.filter(x=>x.disabled).length,3);
+  assert.equal(view().switches.length, keys.length + 1);
+  assert.ok(view().switches.every(control => !control.disabled));
   view().click("恢复默认"); assert.equal(toggle().checked,true);
   outcome = "failed"; await toggle().onChange(false);
   assert.equal(toggle().checked,true); assert.match(view().text,/切换失败/);
@@ -83,7 +96,7 @@ test("search provider writes immediately and preserves unrelated drafts", async 
   outcome = "applied"; await toggle().onChange(false); assert.equal(toggle().checked,false);
   assert.deepEqual(calls, [false,true,true,true].map(value=>[provider.entryId,value]));
   writable=false; const locked=mount(scope,{},"zh",manager);locked();await new Promise(r=>setImmediate(r));
-  assert.equal(locked().switches[keys.indexOf("searchLocal")].disabled,true);
+  assert.equal(locked().switches.find(x=>x.label === "停用会话全文搜索").disabled,true);
   provider.moduleName="other";writable=true;const other=mount(scope,{},"zh",manager);other();await new Promise(r=>setImmediate(r));
   assert.equal(other().switches.length,keys.length);
 });
@@ -104,7 +117,7 @@ test("all switches describe risk and impact before enabling, in both locales", (
       assert.ok(control.label && info.length > 20);
       const label = locale === "zh" ? "无需重启" : "No restart";
       assert.equal(tag.children[0], label);
-      const medium = ["forkGuard", "forkStream", "statParallel", "listParallel", "memoryBudget", "memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "toolSdk", "historyGuard", "compactRoutes", "searchLocal", "searchReuse"].includes(keys[i]);
+      const medium = ["forkGuard", "forkStream", "statParallel", "listParallel", "memoryBudget", "memoryCopy", "memoryQueue", "memoryCache", "memoryPressure", "toolSdk", "historyGuard", "compactRoutes"].includes(keys[i]);
       const index = medium ? 1 : 0;
       const risk = (locale === "zh" ? ["低风险", "中风险", "高风险"] : ["Low risk", "Medium risk", "High risk"])[index];
       assert.equal(tag.props.style.background, ["#daf6ed", "#fff0cb", "#ffe3e8"][index]);
@@ -134,16 +147,15 @@ test("bundle page saves each boolean, reloads, discards, reports conflicts and c
   const first = view();
   assert.match(first().text, /DeepSeek Harness/);
   assert.match(first().text, /会话与历史传输/);
-  assert.match(first().text, /会话搜索/);
+  assert.doesNotMatch(first().text, /会话搜索/);
   assert.match(first().text, /Live Compact SQLite/);
   assert.ok(first().text.includes(`实际版本 ${hostVersion} · 验证版本 ${verifiedVersions.dsh}`));
   for (const locale of ["zh", "en"]) {
-    const page = mount(scope, { nativeSearch: true, memory: {reused: 1, queued: 0, evicted: 0, heapMiB: 120, limitMiB: 500, calls: 2, maxMs: 34, maxWaitMs: 21, maxRunMs: 13, cached: 2, errors: 1, maxEvents: 3, maxHeapDeltaMiB: 19}, flags: base, targets }, locale)();
-    assert.ok(page.text.includes(locale === "zh" ? "由 DSH 管理" : "Managed by DSH"));
+    const page = mount(scope, { memory: {reused: 1, queued: 0, evicted: 0, heapMiB: 120, limitMiB: 500, calls: 2, maxMs: 34, maxWaitMs: 21, maxRunMs: 13, cached: 2, errors: 1, maxEvents: 3, maxHeapDeltaMiB: 19}, flags: base, targets }, locale)();
     assert.ok(page.text.includes("120 / 500 MiB") && page.text.includes("34 ms") && page.text.includes("21 ms") && page.text.includes("19 MiB") && !page.text.includes("undefined"));
-    assert.deepEqual(page.switches.filter(x => x.disabled).map(x => x.label), page.switches.filter((_,i)=>keys[i].startsWith("search")).map(x => x.label));
+    assert.ok(page.switches.every(control => !control.disabled));
   }
-  assert.match(first().text, /实际版本 未运行 · 验证版本 10\.3\.8/);
+  assert.match(first().text, /实际版本 未运行 · 验证版本 10\.4\.5/);
   for (const [i, key] of keys.entries()) {
     const page = view(); assert.equal(page().switches.length, keys.length);
     page().switches[i].onChange(true); assert.equal(page().state.dirty, true);
@@ -166,6 +178,7 @@ test("owner-only status omits removed thresholds without exposing unrelated conf
   call("GET", "guest"); assert.equal(res.statusCode, 403); assert.deepEqual(res.data, {});
   call("POST", "owner"); assert.equal(res.statusCode, 405);
   call("GET", "owner"); assert.ok(!("gateway" in res.data.flags || "terminal" in res.data.flags));
+  for (const key of ["configuration", "searchLocal", "searchReuse", "searchYield"]) assert.ok(!(key in res.data.flags));
   assert.equal(res.data.flags.toolSdk, null); assert.equal(res.data.flags.streamYield, null);
   assert.equal(res.data.flags.compactCards, null); assert.equal(res.data.flags.compactStorage, null);
   assert.ok(!JSON.stringify(res.data).includes("private"));
@@ -228,10 +241,11 @@ test("status groups targets with actual and verified versions without gating swi
   assert.equal(status.compactVersion, "10.99.0-test");
   assert.equal(dsh.actualVersion, hostVersion);
   assert.equal(dsh.verifiedVersion, verifiedVersions.dsh);
-  assert.ok(pkg.engines.dsh.split(" || ").includes(dsh.verifiedVersion));
+  assert.deepEqual(pkg.engines.dsh.split(" || "), ["0.4.0-alpha.1", "0.4.0-rc.1", "0.4.0-rc.2"]);
+  assert.equal(dsh.verifiedVersion, "0.4.0-rc.2");
   assert.ok(dsh.keys.includes("toolSdk") && dsh.keys.includes("streamYield"));
   assert.equal(compact.actualVersion, "10.99.0-test");
-  assert.equal(compact.verifiedVersion, "10.3.8");
+  assert.equal(compact.verifiedVersion, "10.4.5");
   assert.equal(compact.running, true);
   assert.deepEqual(compact.keys, ["compactCards", "compactRoutes", "compactStorage"]);
   assert.deepEqual(calls, [["dsh-live-compact", "file:///profile/package.json"]]);
