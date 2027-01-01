@@ -6,13 +6,13 @@
 
 在「插件 → Ghost 性能优化 → 设置 → DeepSeek Harness · 会话搜索」开启「停用会话全文搜索」。开关直接调用 DSH 插件管理器，立即保存至当前配置，不受下方保存、放弃修改、恢复默认或卸载本插件影响。安装本插件不会自动改变搜索状态。
 
-在 0.4.0-rc.1、0.4.0-rc.2 和 0.4.1-alpha.1 上停用 `session-search-sqlite` 会停止后台预热和全文索引更新。侧栏内容搜索、`session_search` 和 `session_event_search` 将不可用。普通列表、历史读取、事件追溯和已有索引保留。关闭此开关或在官方插件管理器重新启用该组件即可恢复，可能触发补建索引。如显示等待重启，请按宿主提示处理。
+在 0.4.0-rc.1、0.4.0-rc.2、0.4.1-alpha.1 和 0.4.1-alpha.2 上停用 `session-search-sqlite` 会停止后台预热和全文索引更新。侧栏内容搜索、`session_search` 和 `session_event_search` 将不可用。普通列表、历史读取、事件追溯和已有索引保留。关闭此开关或在官方插件管理器重新启用该组件即可恢复，可能触发补建索引。如显示等待重启，请按宿主提示处理。
 
 **Disable session full-text search** changes the native provider immediately and independently of the 22 preferences. Disabling it stops startup indexing, sidebar content search and agent full-text searches. History, tracing and existing indexes remain. Turn the switch off or enable the provider in DSH to resume indexing.
 
 ## 兼容性
 
-支持 DSH `0.4.0-alpha.1`、`0.4.0-rc.1`、`0.4.0-rc.2` 和 `0.4.1-alpha.1`。Fix 1.1.9 保留早期版本的加载声明。
+支持 DSH `0.4.0-alpha.1`、`0.4.0-rc.1`、`0.4.0-rc.2`、`0.4.1-alpha.1` 和 `0.4.1-alpha.2`。Fix 1.2.0 在新版上保留分叉保护和流式写入，沿用现有开关。
 设置读取和搜索索引由 DSH 管理。旧版 `configuration`、`searchLocal`、`searchReuse` 和 `searchYield` 偏好不再生效，无需手动删除。独立的全文搜索开关保持原状态。
 DSH owns settings reads and search indexing. The four retired preferences are ignored.
 
@@ -26,7 +26,7 @@ DSH owns settings reads and search indexing. The four retired preferences are ig
 
 放弃修改会撤销草稿，恢复默认会清除所有分组的用户覆盖，点击保存才会写入。组件开关控制服务生命周期，日常调优请使用上方表单。运行状态由所有者打开页面或保存时读取，无法确认时显示未知；未运行的 Live Compact 显示「未运行」。
 
-下表列出各项优化首次提供的版本及验证范围。宿主以 DSH 运行时版本为准，Station 应用版本不参与判断。表中标注 `0.4.0-rc.1` 的项目也支持 `0.4.0-rc.2` 和 `0.4.1-alpha.1`。
+下表列出各项优化首次提供的版本及验证范围。宿主以 DSH 运行时版本为准，Station 应用版本不参与判断。表中标注 `0.4.0-rc.1` 的项目也支持 `0.4.0-rc.2`、`0.4.1-alpha.1` 和 `0.4.1-alpha.2`。
 
 | 目标分组 / 优化及设置键 | Fix 版本 | DSH 支持版本 | 目标组件与版本 | 开启后的行为 | 关闭与生效时机 |
 |---|---|---|---|---|---|
@@ -55,13 +55,13 @@ DSH owns settings reads and search indexing. The four retired preferences are ig
 
 ## 会话分叉（1.1.6）
 
-仅在 DSH 0.4.0-rc.1、0.4.0-rc.2 和 0.4.1-alpha.1 的原生 Session Controller 与 JSONL v4 上启用这些适配。使用内部方法，升级后若版本或接口不匹配则不挂载。各项默认关闭，保存后对下一次控制器分叉生效。普通追加和其他插件直接创建的会话不走这个入口。
+仅在 DSH 0.4.0-rc.1、0.4.0-rc.2、0.4.1-alpha.1 和 0.4.1-alpha.2 的原生 Session Controller 与 JSONL v4 上启用这些适配。使用内部方法，升级后若版本或接口不匹配则不挂载。各项默认关闭，保存后对下一次控制器分叉生效。普通追加和其他插件直接创建的会话不走这个入口。
 
 - 保护先根据父文件估算，Zstandard 文件按 24 倍、未压缩按 4 倍预留。加载后按预计继承事件每条 16 KiB 再检查一次。两次各自额外保留 1 GiB 或堆上限的 20%，取较小值。系数是保守估算，可能拒绝能成功的请求，也无法保证不耗尽内存。早期切点也要先读取父日志。
 - 同时限制开启时，已有分叉期间拒绝新请求，不积压队列。流式写入按 256 条或约 2 MiB 切批，单条事件不拆分。保留原生编码、压缩校验、锁、同步及原子发布。捕获写入失败时只清理本次临时文件，进程异常退出可能留下未发布文件。
 - 只减少首次写入阶段的拼接与压缩峰值。父日志加载、事件快照和重放仍可能阻塞。让出主线程在规划后生效，启用流式写入时也会在批次之间生效。统计显示进程堆的阶段采样最大值，不代表分叉独占内存。
 
-**Session forks** (DSH 0.4.0-rc.1, 0.4.0-rc.2 and 0.4.1-alpha.1). Five opt-in controls cover estimated heap headroom, streamed atomic writes, concurrent fork rejection, event-loop yields and process heap samples. Guard estimates can over- or underestimate costs. Native loading, validation and snapshots still use memory.
+**Session forks** (DSH 0.4.0-rc.1, 0.4.0-rc.2, 0.4.1-alpha.1 and 0.4.1-alpha.2). Five opt-in controls cover estimated heap headroom, streamed atomic writes, concurrent fork rejection, event-loop yields and process heap samples. Guard estimates can over- or underestimate costs. Native loading, validation and snapshots still use memory.
 
 
 ## 会话列表与定位（1.1.4）
@@ -77,7 +77,7 @@ Concurrent JSONL list requests share only discovery before it begins. Source che
 
 ## 会话内存（1.1.1 引入，1.1.8 更新）
 
-仅在默认 SQLite 查询服务上启用，依赖 DSH 0.4.0-rc.1、0.4.0-rc.2 和 0.4.1-alpha.1 的内部方法和不可变事件契约。默认全部关闭，不按版本号切换。服务不可识别时保留宿主实现。
+仅在默认 SQLite 查询服务上启用，依赖 DSH 0.4.0-rc.1、0.4.0-rc.2、0.4.1-alpha.1 和 0.4.1-alpha.2 的内部方法和不可变事件契约。默认全部关闭，不按版本号切换。服务不可识别时保留宿主实现。
 
 - 1.1.2 使用查询引擎自己的会话来源，保留调用时的事件切面。方法挂载失败会撤销本次安装的包装，卸载后被其他组件保留的旧包装只转发原方法。
 - 活跃会话的 readEvent 和 readSession 在单次调用内借用只读快照。宿主仍执行窗口和日志校验、返回值复制。完整导出仍需一份完整副本。冷日志、追踪、全文搜索、列表和导出后的序列化开销不在此优化范围内。

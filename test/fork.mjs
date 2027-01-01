@@ -67,6 +67,18 @@ test("switches off preserve native encoding and later method owners",async t=>{
   assert.equal(db.materialize,later);assert.equal(commands.forkSession,later);
 });
 
+test("fork options stay fixed during planning and refresh on the next call", async t => {
+  const {fork, flags, report} = await fixture(t);
+  await fork("streamed", () => { flags.clear(); return {child:"streamed"}; });
+  assert.ok(report().stats.batches > 1);
+  await fork("native");
+  assert.equal(report().stats.completed, 1);
+  flags.add("forkStats");
+  await fork("measured");
+  assert.equal(report().stats.completed, 2);
+  assert.equal(report().stats.batches, 0);
+});
+
 test("unload during planning finishes the streamed write before detaching",async t=>{
   const {fork,fiber,db}=await fixture(t);
   await fork("inflight",async()=>{

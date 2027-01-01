@@ -4,8 +4,8 @@ import { forkKeys } from "./fork.js";
 import { hostVersion as version } from "./runtime.js";
 
 // Display labels. The fork adapter separately checks its private API version.
-const verifiedDsh = "0.4.1-alpha.1";
-export const verifiedVersions = { fork: verifiedDsh, listing: verifiedDsh, memory: verifiedDsh, dsh: verifiedDsh, history: verifiedDsh, search: verifiedDsh, liveCompact: "10.4.6" };
+const verifiedDsh = "0.4.1-alpha.2";
+export const verifiedVersions = { fork: verifiedDsh, listing: verifiedDsh, memory: verifiedDsh, dsh: verifiedDsh, history: verifiedDsh, search: verifiedDsh, liveCompact: "10.5.0" };
 export const groups = [
   { id: "dsh", name: "DeepSeek Harness", keys: ["toolSdk", "streamYield"] },
   { id: "history", name: "DeepSeek Harness · Session history", keys: ["historyOpen","historyOlder","historyGuard"] },
@@ -32,7 +32,7 @@ function packageVersion(ctx, entry) {
 export function readStatus(ctx, enabled, observed = new Map(), history = () => null, memory = () => ({}), sdk, listing = () => ({}), fork = () => ({})) {
   const entries = [...(ctx.get("loader")?.entries() ?? [])];
   // Loader resolves conditional expressions and inherited disablement on the entry.
-  const active = id => entries.find(e => e.options.id === id && e.fiber?.uid && !e.disabled);
+  const active = id => entries.find(e => e.options.id === id && !e.disabled && (e.fiber?.isReady ?? e.fiber?.uid));
   const compact = active("compaction-spine");
   const running = compact?.options.name === "dsh-live-compact";
   const compactVersion = running ? packageVersion(ctx, compact) : null;

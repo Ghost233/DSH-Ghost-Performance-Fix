@@ -110,9 +110,9 @@ test("Loader changes only the required memory methods and restores native owners
   const methods=["_readEvent","readSession","read","evictPastCapacity"];
   const native=methods.map((k,i)=>targets[i][k]);
   await loader.root.update([{id:"fix",name,config:{}}]);await loader.await();
-  const entry=loader.resolve("fix"),uid=entry.fiber.uid;
+  const entry=loader.resolve("fix"),fiber=entry.fiber;
   const check=expected=>{
-    assert.equal(entry.fiber.uid,uid);
+    assert.equal(entry.fiber,fiber);
     assert.deepEqual(methods.filter((k,i)=>targets[i][k]!==native[i]),expected);
     assert.equal(db._observations.cacheCapacity,2);
   };

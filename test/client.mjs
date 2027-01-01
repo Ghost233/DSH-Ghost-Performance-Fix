@@ -217,6 +217,12 @@ test("compact status follows independent consumer reads and resets on replacemen
   assert.equal(status().flags.compactCards, null);
   ctx.emit("internal/plugin", { entry });
   assert.equal(status().flags.compactRoutes, null);
+  // Pending and failed fibers can still have an id. Only active services count.
+  entry.fiber.isReady = false;
+  assert.equal(status().compactRunning, false);
+  assert.equal(status().compactVersion, null);
+  entry.fiber.isReady = true;
+  assert.equal(status().compactRunning, true);
   // The loader may disable a child through its parent even without a local override.
   entry.disabled = true;
   assert.equal(status().compactRunning, false);
@@ -241,11 +247,11 @@ test("status groups targets with actual and verified versions without gating swi
   assert.equal(status.compactVersion, "10.99.0-test");
   assert.equal(dsh.actualVersion, hostVersion);
   assert.equal(dsh.verifiedVersion, verifiedVersions.dsh);
-  assert.deepEqual(pkg.engines.dsh.split(" || "), ["0.4.0-alpha.1", "0.4.0-rc.1", "0.4.0-rc.2", "0.4.1-alpha.1"]);
-  assert.equal(dsh.verifiedVersion, "0.4.1-alpha.1");
+  assert.deepEqual(pkg.engines.dsh.split(" || "), ["0.4.0-alpha.1", "0.4.0-rc.1", "0.4.0-rc.2", "0.4.1-alpha.1", "0.4.1-alpha.2"]);
+  assert.equal(dsh.verifiedVersion, "0.4.1-alpha.2");
   assert.ok(dsh.keys.includes("toolSdk") && dsh.keys.includes("streamYield"));
   assert.equal(compact.actualVersion, "10.99.0-test");
-  assert.equal(compact.verifiedVersion, "10.4.6");
+  assert.equal(compact.verifiedVersion, "10.5.0");
   assert.equal(compact.running, true);
   assert.deepEqual(compact.keys, ["compactCards", "compactRoutes", "compactStorage"]);
   assert.deepEqual(calls, [["dsh-live-compact", "file:///profile/package.json"]]);

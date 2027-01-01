@@ -13,7 +13,7 @@ const compress = promisify(zstdCompress);
 const checksum = { params: { [constants.ZSTD_c_checksumFlag]: 1 } };
 const raw = value => value?.[Symbol.for("cordis.original")] ?? value;
 const host = await (async () => {
-  if (!["0.4.0-rc.1", "0.4.0-rc.2", "0.4.1-alpha.1"].includes(hostVersion)) return;
+  if (!["0.4.0-rc.1", "0.4.0-rc.2", "0.4.1-alpha.1", "0.4.1-alpha.2"].includes(hostVersion)) return;
   try {
     const { JsonlSessionPersistence: Store } = await import(resolveHost("dsh-session-persistence-jsonl"));
     const { RemoteError } = await import(resolveHost("dsh-typert-protocol"));
@@ -82,9 +82,13 @@ function install(commands, db, enabled) {
   }
   async function fork(id, plan) {
     if (stopped || db.materialize !== publish) return original.call(this,id,plan);
-    const job = Object.fromEntries(forkKeys.map(k=>[k,enabled(k)]));
-    if (!Object.values(job).some(Boolean)) return original.call(this,id,plan);
-    const start = performance.now();
+    // Snapshot only enabled options. The native path needs no job or timer.
+    let job;
+    for (const key of forkKeys) {
+      if (enabled(key)) (job ??= {})[key] = true;
+    }
+    if (!job) return original.call(this,id,plan);
+    const start = job.forkStats ? performance.now() : 0;
     let blocked = false, peak = 0;
     function refuse(message) {
       blocked = true;
